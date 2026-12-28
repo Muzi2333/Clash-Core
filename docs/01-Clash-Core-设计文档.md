@@ -439,13 +439,14 @@ Clash-Core/
 | 阶段 | 内容 | 产出 |
 |---|---|---|
 | **C0 骨架** | 建仓库、`go.mod`、`cmd/clash-core` 单二进制、`/api/v1/health`、配置/路径抽象、现有测试可跑 | 能启动的空壳 |
-| **C1 业务搬迁** | 按模块搬 `internal/*` 与 `web` 业务文件到 `internal/core/*`，去掉平台分支；保留旧 `/api/*` 别名 | 功能等价的 Core（Linux） |
-| **C2 SPI 化** | 引入 `platform` 接口；Linux/fnos 先实现；Windows 从 `Clash-Win` 归位实现；能力矩阵改为 SPI 输出 | 三平台 Core 可跑 |
+| **C1 业务搬迁** | 按模块搬 `internal/*` 与 `web` 业务文件到 `internal/core/*`，去掉平台分支；保留旧 `/api/*` 别名 | 功能等价的 Core（以 Windows 为等价基线） |
+| **C2 SPI 化** | 引入 `platform` 接口全量定义；Windows 从 `Clash-Win` 归位实现、Linux 先行实现（fnOS 复用 Linux 实现）；能力矩阵改为 SPI 输出 | Windows/Linux 双平台 Core 可跑 |
 | **C3 helper 收敛** | web/helper 合为单二进制双角色；加 token 鉴权、PathGuard、能力声明；`jobs` 统一进度 | 安全模型生效 |
 | **C4 移动端** | Android 库模式 + VPN fd 注入；iOS 预留（XCFramework + 扩展） | Android Core 可用 |
 | **C5 发布** | 多平台交叉编译流水线、版本注入、校验和、断点续传下载 | 可发布制品 |
 
 > 每个阶段都要求：现有 `Clash-Manager` 的功能一个不丢；用同一套 Black-box 用例（HTTP 契约测试）回归。
+> **执行顺序**：C0–C5 是能力阶段编号，**实际平台交付顺序与阶段门控以 `05-实施计划与里程碑.md` §2 为准**（P1 Windows → P2 Android → P3 FnOS → P4 Linux；macOS/iOS 暂缓）。C3 在 P1（Windows）阶段内随 W2/W3 一并收敛。
 
 ---
 

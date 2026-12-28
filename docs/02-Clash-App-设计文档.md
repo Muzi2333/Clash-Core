@@ -361,24 +361,26 @@ build/
 
 ## 9. 迭代计划（路线图）
 
-| 阶段 | 目标 | 主要工作 | 验收 |
-|---|---|---|---|
-| **A0 抽壳** | 共享 SPA + 能力驱动 | 把 `Clash-Win/web` 迁入 `Clash-App/ui`；`runtime.ts` 改为 capability 驱动；替换平台硬编码 | UI 单测/契约通过；Windows 功能不回退 |
-| **A1 Windows 收编** | 现有 Windows 版切到 Core | 用 Clash-Core 替换旧 sidecar；更新 4 个启动脚本与 NSIS；核对功能对等 | 与 `Clash-Win` 现有行为一致（免登录、内核更新、TUN、托盘、深链） |
-| **A2 fnOS 收编** | FPK 改用 Core | 改 `fpk/cmd/main` 拉 Core；保留生命周期与图标；`build-fnos.sh` | 安装/启停/升级/旁路由/应用更新可用 |
-| **A3 Linux 新壳** | 新增 Linux 桌面 | GTK+WebKit 壳 + DEB + systemd + 托盘 + 自启 | 安装、启动、代理、TUN、旁路由可用 |
-| **A4 Android MVP** | 手机可用 | WebView 壳 + Core 嵌入/本地端口 + VpnService + 前台服务 + SAF 导入 | 连 VPN、切节点、看延迟、保活 |
-| **A5 发布体系** | 多平台自动发布 | CI 矩阵构建、签名、校验、更新通道 | 一键发布各端制品 |
-| **A6 macOS** | 未来 | NE/utun + networksetup + DMG/公证 | 系统代理与 TUN 可用 |
-| **A7 iOS** | 未来 | NE 扩展 + 库模式 + App Store | 仅 VPN 模式可用（功能对齐限制说明） |
+> **平台顺序已由用户定稿**：Windows(P1) → Android(P2) → FnOS(P3) → Linux(P4)，macOS/iOS 暂缓。下表阶段编号仅保留作能力模块索引；实际执行顺序、门控条件、WBS 与测验清单以 `05-实施计划与里程碑.md` 为准（P1 为 W1–W7，后续平台细节在各阶段启动前另写 `06-<平台>-实施计划.md`）。
 
-### 优先级建议（按「投入产出」）
+| 阶段 | 对应平台 | 目标 | 主要工作 | 验收 |
+|---|---|---|---|---|
+| **A0 抽壳** | P1 Windows（W4） | 共享 SPA + 能力驱动 | 把 `Clash-Manager-src/web`（含 Clash-Win 增量）迁入 `Clash-App/ui`；`runtime.ts` 改为 capability 驱动；替换平台硬编码 | UI 单测/契约通过；Windows 功能不回退 |
+| **A1 Windows 收编** | P1 Windows（W5） | 现有 Windows 版切到 Core | 用 Clash-Core 替换旧 sidecar；更新启动脚本与 NSIS；核对功能对等 | 与 `Clash-Win` 现有行为一致（免登录、自动启内核、TUN、托盘、深链） |
+| **A4 Android MVP** | P2 Android | 手机可用 | WebView 壳 + Core 嵌入/本地端口 + VpnService + 前台服务 + SAF 导入 | 连 VPN、切节点、看延迟、保活 |
+| **A2 fnOS 收编** | P3 FnOS | FPK 改用 Core | 改 `fpk/cmd/main` 拉 Core；保留生命周期与图标；`build-fnos.sh` | 安装/启停/升级/旁路由/应用更新可用 |
+| **A3 Linux 新壳** | P4 Linux | 新增 Linux 桌面 | GTK+WebKit 壳 + DEB + systemd + 托盘 + 自启 | 安装、启动、代理、TUN、旁路由可用 |
+| **A5 发布体系** | 随每平台落地 | 自动发布 | CI 矩阵构建、签名、校验、更新通道（P1 的 W6 先落 Windows） | 一键发布各端制品 |
+| **A6 macOS** | 暂缓 | 未来 | NE/utun + networksetup + DMG/公证 | 系统代理与 TUN 可用 |
+| **A7 iOS** | 暂缓 | 未来 | NE 扩展 + 库模式 + App Store | 仅 VPN 模式可用（功能对齐限制说明） |
 
-1. **A0 + A1**：先把现有 Windows 版迁移到 Core，验证「Core/App 分层」在真实产品上成立，同时移除旧仓库里的重复代码。
-2. **A2**：fnOS 几乎零业务改动，收益是 Core 统一。
-3. **A4**：Android 是用户明确要的下一端，且能反证「无 UI Core」的可嵌入性。
-4. **A3**：Linux 桌面与 fnOS 共用大量 SPI，成本低。
-5. **A6/A7**：技术不确定性最大（NE/内存限制），留到后期验证。
+### 执行顺序（用户决策，2026-12-28）
+
+1. **P1 Windows**：W1 Core 骨架 → W2 业务搬迁 → W3 SPI 化 → W4 UI 迁入 → W5 壳收编 → W6 发布 → W7 用户测验；通过后才开 P2。
+2. **P2 Android**：先做 S-A1 PoC（gomobile AAR vs 本地端口），再做 Core C4 + A4。
+3. **P3 FnOS**：复用 `Clash-for-fnos` FPK 流程，成本最低。
+4. **P4 Linux**：先做 S-L1 壳选型 spike（GTK+WebKit vs Tauri），再做 A3。
+5. **macOS / iOS**：本期不排期。
 
 ---
 
