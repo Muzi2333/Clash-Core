@@ -1,0 +1,17 @@
+# Go / Node
+bin/
+dist/
+*.exe
+*.test
+*.out
+
+# 本地数据与日志
+data/
+var/
+etc/
+*.log
+
+# 编辑器
+.idea/
+.vscode/
+.DS_Store
