@@ -1,0 +1,156 @@
+openapi: 3.1.0
+info:
+  title: Clash-Core API
+  version: 0.1.0-dev
+  description: |
+    Clash-Core 对外 HTTP 契约（/api/v1）。
+    成功响应统一为 { "data": ... }，失败响应统一为 { "error": { "code", "message", "retryable" } }。
+    /api/v1 内只做加法（新增字段/端点）；删除字段或修改语义需升 /api/v2。
+servers:
+  - url: http://127.0.0.1:17890
+    description: 本机默认监听地址（仅回环）
+paths:
+  /api/v1/health:
+    get:
+      operationId: getHealth
+      summary: 健康检查
+      responses:
+        '200':
+          description: 服务正常
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthEnvelope'
+  /api/v1/runtime:
+    get:
+      operationId: getRuntime
+      summary: 运行时信息（平台、版本、显示名、能力清单）
+      responses:
+        '200':
+          description: 运行时信息
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RuntimeEnvelope'
+components:
+  schemas:
+    Capabilities:
+      type: object
+      additionalProperties: false
+      required:
+        - appIcons
+        - appUpdates
+        - hostProxyEnvironment
+        - nativeFolderAuthorization
+        - externalCore
+        - tun
+        - bypassRouter
+        - installedApps
+        - foreground
+        - autoStart
+        - deepLink
+        - proxyAuth
+        - uiLanguage
+      properties:
+        appIcons:
+          type: boolean
+        appUpdates:
+          type: boolean
+        hostProxyEnvironment:
+          type: boolean
+        nativeFolderAuthorization:
+          type: boolean
+        externalCore:
+          type: boolean
+        tun:
+          type: boolean
+        bypassRouter:
+          type: boolean
+        installedApps:
+          type: boolean
+        foreground:
+          type: boolean
+        autoStart:
+          type: boolean
+        deepLink:
+          type: boolean
+        proxyAuth:
+          type: boolean
+        uiLanguage:
+          type: boolean
+    HealthData:
+      type: object
+      required:
+        - status
+        - version
+      properties:
+        status:
+          type: string
+          const: ok
+        version:
+          type: string
+          examples:
+            - 0.1.0-dev
+    HealthEnvelope:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          $ref: '#/components/schemas/HealthData'
+    RuntimeInfo:
+      type: object
+      required:
+        - platform
+        - version
+        - displayName
+        - capabilities
+      properties:
+        platform:
+          type: string
+          enum:
+            - windows
+            - linux
+            - fnos
+            - docker
+            - android
+            - macos
+            - ios
+        version:
+          type: string
+        displayName:
+          type: string
+          description: 品牌显示名，默认 Clash；渠道后缀由打包元数据经 CORE_DISPLAY_NAME 注入
+          examples:
+            - Clash
+        capabilities:
+          $ref: '#/components/schemas/Capabilities'
+    RuntimeEnvelope:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          $ref: '#/components/schemas/RuntimeInfo'
+    ErrorBody:
+      type: object
+      required:
+        - code
+        - message
+        - retryable
+      properties:
+        code:
+          type: string
+          examples:
+            - not_found
+        message:
+          type: string
+        retryable:
+          type: boolean
+    ErrorResponse:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          $ref: '#/components/schemas/ErrorBody'
