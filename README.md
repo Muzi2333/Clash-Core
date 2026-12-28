@@ -2,7 +2,7 @@
 
 **Mihomo / Clash 核心能力平台** —— 无界面的代理核心管理服务，把订阅、配置、规则、代理、连接、日志、DNS、网络、TUN、系统代理、内核与 GEO 的全部管理能力收敛为一个统一接口平台；平台相关实现通过 SPI 隔离，Windows / Linux / fnOS / Android 等外壳（Clash-App）共用同一个核心。
 
-> 状态：**P1 Windows · W1（Core C0 骨架）已完成**，下一步 W2 业务搬迁。`docs/00–05` 为设计基线；交付顺序见 `docs/05-实施计划与里程碑.md` §2。
+> 状态：**P1 Windows · W1 完成，W2 业务搬迁进行中（W2a 自包含 internal 包已迁入）**。`docs/00–05` 为设计基线；交付顺序见 `docs/05-实施计划与里程碑.md` §2。
 >
 > **免责声明**：本项目是独立开源项目，与 Clash 原作者（Dreamacro）及 MetaCubeX 官方无关；上游致谢见文末。
 
@@ -24,7 +24,7 @@
 | [docs/04-命名与构建发布规范.md](docs/04-命名与构建发布规范.md) | 仓库形态（双仓 + 平台分目录）、命名/品牌层级、纯 CI 构建（本地零工具链）、Actions 骨架 |
 | [docs/05-实施计划与里程碑.md](docs/05-实施计划与里程碑.md) | 平台交付顺序与门控（Windows→Android→FnOS→Linux）、DoD 与测验清单、W1–W7 WBS、契约治理、风险回退 |
 
-## 当前进度（P1 Windows · W1 Core 骨架）
+## 当前进度（P1 Windows · W1 完成 / W2 进行中）
 
 ```
 cmd/clash-core/                    入口：serve / version / doctor
@@ -33,10 +33,16 @@ internal/platform/                 SPI 接口、注册表、路径覆盖环境�
 internal/version/                  版本信息（ldflags 注入）
 platform/{windows,linux,darwin}/    各平台最小实现（数据目录、能力矩阵）
 pkg/api/                           Go 契约类型 + openapi.yaml（唯一契约源）
+internal/configyaml/               YAML 增强/校验（W2a，从 Clash-Manager 迁入）
+internal/mihomo/                   Mihomo Controller 客户端（W2a）
+internal/ruleimport/               规则导入解析（W2a）
+internal/logstore/                 日志存储（W2a）
+internal/appsettings/              应用设置存储（W2a）
+internal/mihomolog/                日志流管理（W2a）
 VERSION                            开发版本（0.1.0-dev）
 ```
 
-本地开发（Go 1.26.10，仅标准库依赖）：
+本地开发（Go 1.26.10）：
 
 ```sh
 go vet ./... && go test ./...
