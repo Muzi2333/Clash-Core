@@ -154,7 +154,7 @@ export type RuntimeInfo = {
 
 ```
 Clash-App/
-├── shells/windows/src-tauri/
+├── platforms/windows/src-tauri/
 │   ├── src/main.rs        单实例 + 插件注册 + 拉起 Core
 │   ├── src/sidecars.rs    启动 clash-core web/helper，注入环境变量
 │   ├── src/tray.rs        托盘（显示/隐藏/开关内核/自启/检查更新/退出）
@@ -191,10 +191,10 @@ Clash-App/
 
 ### 4.3 fnOS（FPK）— 已有，收编
 
-抽取 `Clash-for-fnos/fpk` 为 `shells/fnos/`：
+抽取 `Clash-for-fnos/fpk` 为 `platforms/fnos/`：
 
 ```
-shells/fnos/
+platforms/fnos/
 ├── fpk/
 │   ├── manifest           版本源
 │   ├── cmd/main           生命周期：拉起 Core web/helper、就绪等待、PID 锁
@@ -222,7 +222,7 @@ shells/fnos/
 | 通知 | 连接状态、异常、节点切换 |
 | 自启 | 仅「仅代理模式」支持 `BOOT_COMPLETED`；VPN 模式不自动连（Android 限制） |
 | 数据 | `filesDir/etc`、`filesDir/var`；订阅保存到私有目录；导入走 SAF |
-| 仓库 | `shells/android/`：Kotlin module + `libs/clash-core.aar` + `webview assets` |
+| 仓库 | `platforms/android/`：Kotlin module + `libs/clash-core.aar` + `webview assets` |
 
 **与 Core 的接口形态**（Android 特殊）：
 - 方案 A（推荐）：`gomobile bind` 暴露 `Core` 结构，提供 `ServeHTTP(port)`（可选）与直接方法调用；Kotlin 通过生成的类调用。
@@ -269,45 +269,63 @@ shells/fnos/
 
 ```
 Clash-App/
-├── ui/                       共享前端（自 Clash-Manager/web 演化）
+├── ui/                       共享前端（唯一 UI 源，自 Clash-Manager/web 演化）
 │   ├── src/pages/  components/  services/  composables/  locales/
 │   └── vite.config.ts        支持 VITE_APP_BASE 变量（禁用 Git Bash 自动改写：MSYS_NO_PATHCONV=1）
-├── shells/
-│   ├── windows/              Tauri 2（Rust）
-│   ├── linux/                GTK4+WebKitGTK 或 Tauri
-│   ├── fnos/                 FPK 工程
-│   ├── android/              Kotlin 工程 + libs/clash-core.aar
-│   ├── macos/                Swift / Tauri
+├── platforms/                各平台壳（技术栈不同才各占一个目录）
+│   ├── windows/              Tauri 2（Rust）+ WebView2 + NSIS/MSI
+│   ├── linux/                GTK4 + WebKitGTK 或 Tauri + DEB/AppImage
+│   ├── fnos/                 FPK 工程（manifest/cmd/privilege/图标）
+│   ├── android/              Gradle：Kotlin + WebView + VpnService（渠道用 productFlavors）
+│   ├── macos/                Swift + WKWebView + NE + 公证/Sparkle
 │   └── ios/                  SwiftUI + NE 扩展（未来）
-├── shared/                   壳公共契约：环境变量名、端口策略、就绪探测、深链协议
+├── shared/                   壳公共契约：环境变量名、端口策略、就绪探测、深链协议、capability 定义
+├── build/                    统一构建脚本 + core.lock（锁定 Core 版本与 sha256）
 ├── resources/                图标、许可证、wintun.dll 等平台资源
-├── scripts/                  统一构建/发布流水线（见第 7 节）
-└── docs/                     各端说明与验证记录
+├── docs/                     各端说明与验证记录
+└── .github/workflows/        CI（按路径过滤）+ 发布矩阵（见 04 号文档）
 ```
+
+> 说明：`shells/<os>` 统一改名 `platforms/<os>`；`scripts/` 合并进 `build/`。
+> 渠道变体（华为/小米/Play 商店、NSIS/MSI、直装/App Store）**不新建目录**，用 Gradle `productFlavors` 或同一壳的构建目标表达。
 
 ---
 
 ## 7. 构建与发布
 
-### 7.1 统一流水线
+> 决策：**全部在 GitHub Actions 完成，本地零工具链**（硬盘空间约束，详见 `04-命名与构建发布规范.md` 第 3–4 节）。本地只保留 `git` + 编辑器；需要的安装包一律从 Release 下载。
+
+### 7.1 流水线（CI 侧）
 
 ```
-scripts/
+.github/workflows/
+├── ci.yml            push/PR：ui 的 npm run check（typecheck + vitest + i18n + stylelint + 硬编码色门禁）
+│                     + （按路径触发）视觉回归 chromium+webkit
+└── release.yml       tag v* 或手动 workflow_dispatch：
+                     ① 按 core.lock 拉取 Clash-Core 产物并校验 sha256
+                     ② 各平台矩阵构建（fail-fast: false，互不阻塞）
+                     ③ 产物命名带平台/架构后缀 + SHA256SUMS.txt → GitHub Release
+```
+
+各平台构建入口（在 CI 中调用，本地一般不用）：
+
+```
+build/
 ├── build-ui.sh            构建共享 SPA（VITE_APP_BASE=/，强制 MSYS_NO_PATHCONV=1）
-├── build-core.sh          按平台构建 Clash-Core（交叉编译 / gomobile）
-├── build-windows.sh       Core + SPA + Tauri → NSIS (+ debug exe)
-├── build-linux.sh         Core + SPA + DEB/AppImage
-├── build-fnos.sh          Core(按架构) + SPA → FPK（沿用 audit-fpk.py）
-├── build-android.sh       Core(AAR) + SPA + Gradle → APK/AAB
-├── build-macos.sh         Core + SPA + 公证 DMG（未来）
+├── build-windows.sh       SPA + Tauri → NSIS (+ debug exe)
+├── build-linux.sh         SPA + DEB/AppImage
+├── build-fnos.sh          SPA + FPK（沿用 audit-fpk.py）
+├── build-android.sh       SPA + Gradle → APK/AAB
+├── build-macos.sh         SPA + 公证 DMG（未来）
 └── release.sh             汇总产物 + SHA256SUMS + 版本清单
 ```
 
 ### 7.2 版本与锁
 
-- App 仓库维护 `core.lock`（锁定 Clash-Core 的版本 + commit SHA），对应现有 `upstream.lock` 模式；构建时拉取固定 Core 提交。
+- App 仓库维护 `core.lock`（锁定 Clash-Core 的版本 + commit SHA），对应现有 `upstream.lock` 模式；CI 按锁定的版本下载 Core 产物（不再本地编译 Core）。
 - 版本注入：SPA `VITE_APP_VERSION`、壳版本、Core `VERSION` 三处由脚本同步。
 - 产物：每端一个安装包 + 对应 SHA-256；`release.sh` 生成 `SHA256SUMS.txt`。
+- 产物命名与包名规范、渠道后缀（`Clash Dev`）见 `04-命名与构建发布规范.md` 第 2 节。
 
 ### 7.3 分支与发布节奏
 
@@ -316,6 +334,13 @@ scripts/
 | `main` | 开发分支，CI 跑 UI/Core/壳单测 |
 | `release/x.y` | 发布分支，只进修复 |
 | 制品 | GitHub Releases：每端附件 + 校验和；Android 可选自建 APK 仓库 |
+| 签名 | 私钥只存 GitHub Secrets（清单见 04 号文档 §3.4），公开仓库严禁提交证书 |
+
+### 7.4 三个不可避免的例外
+
+1. **签名**需 Secrets 注入，不可在公开仓库落盘。
+2. **真机验证**（TUN 接管、VpnService、NSIS 安装）只能本地/真机做，CI 只保证「编得出来、装得上」。
+3. **iOS/Xcode** 计费高且需开发者账号 → 仅 `workflow_dispatch` 手动触发，不进每次 tag。
 
 ---
 

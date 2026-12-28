@@ -2,7 +2,9 @@
 
 **Mihomo / Clash 核心能力平台** —— 无界面的代理核心管理服务，把订阅、配置、规则、代理、连接、日志、DNS、网络、TUN、系统代理、内核与 GEO 的全部管理能力收敛为一个统一接口平台；平台相关实现通过 SPI 隔离，Windows / Linux / fnOS / Android 等外壳（Clash-App）共用同一个核心。
 
-> 状态：**设计阶段**（v0.1 代码待迁移）。本仓库当前包含设计文档与许可证，源实现源自上游 [chenpingonline/Clash-Manager](https://github.com/chenpingonline/Clash-Manager)（v1.7.4）与 [chenpingonline/Clash-for-fnos](https://github.com/chenpingonline/Clash-for-fnos)。
+> 状态：**设计阶段**（v0.1 代码待迁移）。本仓库当前包含设计文档与许可证。
+>
+> **免责声明**：本项目是独立开源项目，与 Clash 原作者（Dreamacro）及 MetaCubeX 官方无关；上游致谢见文末。
 
 ## 定位
 
@@ -19,14 +21,16 @@
 | [docs/01-Clash-Core-设计文档.md](docs/01-Clash-Core-设计文档.md) | 核心平台完整设计：14 个业务模块、平台 SPI、特权执行层、API v1、各平台技术路线 |
 | [docs/02-Clash-App-设计文档.md](docs/02-Clash-App-设计文档.md) | 多平台外壳与平台特化设计：共享 SPA、各端壳、职责边界、打包 |
 | [docs/03-UI统一样式保障方案.md](docs/03-UI统一样式保障方案.md) | 所有平台统一样式的四道闸门：唯一 UI 源、引擎统一、样式契约、双引擎视觉回归 |
+| [docs/04-命名与构建发布规范.md](docs/04-命名与构建发布规范.md) | 仓库形态（双仓 + 平台分目录）、命名/品牌层级、纯 CI 构建（本地零工具链）、Actions 骨架 |
 
 ## 核心设计摘要
 
 - **一个二进制多角色**：`clash-core serve --role=web`（普通权限，业务 API）与 `clash-core serve --role=helper`（特权，白名单系统操作）。
 - **平台分支归零**：业务内核只依赖 `platform` SPI 接口，`platform/<os>/` 提供各平台实现；业务代码中不出现 `if runtime.GOOS`。
 - **能力驱动**：`/api/v1/runtime` 返回 `capabilities`，前端按能力显隐功能，不按平台判断。
+- **品牌与显示名统一为 `Clash`**；平台差异只体现在包 ID / 进程名 / 产物文件名等技术标识（见 04 号文档 §2）。
 - **安全**：Helper 只暴露白名单端点 + 路径守卫 + token 鉴权；默认仅本机回环可达。
-- **可嵌入**：桌面/服务端为子进程模型；Android / iOS 以库形态（gomobile AAR / XCFramework）嵌入。
+- **构建全在 CI**：`release.yml` 交叉编译 6 平台矩阵 + `SHA256SUMS.txt`，产物挂 GitHub Release；App 按 `core.lock` 下载使用。
 
 ## 迁移来源
 

@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 检测 go.mod 是否就绪
+        id: detect
+        run: |
+          if [ -f go.mod ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else echo "present=false" >> "$GITHUB_OUTPUT"; fi
+
+      - uses: actions/setup-go@v5
+        if: steps.detect.outputs.present == 'true'
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: go vet
+        if: steps.detect.outputs.present == 'true'
+        run: go vet ./...
+
+      - name: go test
+        if: steps.detect.outputs.present == 'true'
+        run: go test ./...
+
+      - name: 平台分支检查（internal/core 不得出现 runtime.GOOS）
+        run: |
+          if [ ! -d internal/core ]; then echo "internal/core 尚未就绪，跳过"; exit 0; fi
+          if grep -rn --include='*.go' 'runtime\.GOOS' internal/core/; then
+            echo "::error::internal/core 禁止出现 runtime.GOOS，应通过 platform SPI 实现"
+            exit 1
+          fi
+          echo "OK: internal/core 无平台分支"
+
+      - name: 设计阶段提示
+        if: steps.detect.outputs.present == 'false'
+        run: echo "go.mod 尚未就绪（设计阶段），跳过 Go 构建。"

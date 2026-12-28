@@ -36,7 +36,7 @@
 
 ## 2. 命名与仓库规划
 
-> 用户原文「Clash-Croe」按 **Clash-Core** 命名（英文拼写修正）。
+> 用户原文「Clash-Croe」按 **Clash-Core** 命名（英文拼写修正）。仓库形态、品牌层级与 CI 构建决策详见 `04-命名与构建发布规范.md`。
 
 | 仓库 | 职责 | 语言栈 | 产物 |
 |---|---|---|---|
@@ -363,7 +363,7 @@ type Adapter interface {
 
 ```
 Clash-Core/
-├── go.mod                     module github.com/<org>/clash-core
+├── go.mod                     module github.com/Muzi2333/clash-core
 ├── cmd/clash-core/main.go     子命令：serve / migrate / doctor / probe / version
 ├── internal/
 │   ├── api/                   HTTP 路由 + 中间件（鉴权、幂等、任务）
@@ -371,19 +371,22 @@ Clash-Core/
 │   │   ├── profile/  config/  rules/  proxy/  connection/  log/
 │   │   ├── dns/      network/  tun/    sysproxy/ coremgr/  geo/
 │   │   └── bypass/   appupdate/  installedapps/
-│   ├── platform/              SPI 定义 + 注册表
-│   │   ├── adapter.go         Adapter 接口与能力声明
-│   │   ├── linux/  fnos/  docker/  windows/  android/  macos/  ios/
+│   ├── platform/              SPI 接口定义 + 注册表（adapter.go）
 │   ├── helper/                特权执行层（白名单端点，按平台注册）
 │   ├── transport/             unix / tcp / pipe / local（Android）
 │   ├── mihomo/                Controller 客户端（复用 internal/mihomo）
 │   ├── configyaml/  ruleimport/  logstore/  appsettings/  parentwatch/
 │   └── version/
+├── platform/                  SPI 的 Go 实现（顶层目录，按 OS 分 + build tags）
+│   ├── windows/  linux/  fnos/  android/  darwin/
+├── pkg/api/                   /api/v1 契约（OpenAPI + Go 类型，App 的 shared/ 由它生成）
 ├── resources/core/            内置 Mihomo 资产（按平台/架构）
 ├── assets/geodata/            基础 GEO 数据
-├── web/                       可选：OpenAPI 文档页 + 调试控制台（只读）
-└── scripts/                   构建/发布/校验
+├── docs/                      设计文档 + 接口说明
+└── .github/workflows/         ci.yml（vet/test/无平台分支检查）+ release.yml（交叉编译矩阵）
 ```
+
+> 平台目录放在顶层 `platform/<os>/`（与 App 的 `platforms/<os>/` 对齐命名语义）；`internal/platform` 只保留 SPI 接口定义与注册表，避免循环依赖。
 
 ### 10.1 依赖约束
 - `internal/core/*` **禁止** import `platform/<具体平台>`，只能 import `platform` 包的接口。
@@ -402,6 +405,7 @@ Clash-Core/
 
 - 版本来源：仓库根 `VERSION` + `git describe`；`--version` 输出 `{version, commit, mihomoVersion, platform}`。
 - 兼容策略：`/api/v1` 内只做向后兼容的字段追加；破坏性变更升 `/api/v2`，旧版保留至少 2 个小版本。
+- **构建全部在 GitHub Actions 完成（本地零工具链）**：`release.yml` 用 `GOOS/GOARCH` 矩阵交叉编译并生成 `SHA256SUMS.txt`，产物挂 GitHub Release；App 构建按 `core.lock` 下载并校验 sha256，不在本地编译 Core。详见 `04-命名与构建发布规范.md`。
 
 ---
 
