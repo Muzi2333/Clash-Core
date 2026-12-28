@@ -84,6 +84,11 @@ func (g *gateway) authenticated(r *http.Request) bool {
 		return true
 	}
 	if g.config.authPassword == "" {
+		// 能力驱动入口（W3b）：无口令且未以 TCP 对外监听时，本机入口免登录；
+		// 旧入口保留 fnOS 原生语义。
+		if g.config.capabilities != nil {
+			return g.config.listenAddr == ""
+		}
 		return (g.config.platform == "fnos" || g.config.platform == "") && g.config.listenAddr == ""
 	}
 	cookie, err := r.Cookie(sessionCookie)
@@ -109,6 +114,7 @@ func (g *gateway) authenticated(r *http.Request) bool {
 	expected := g.sessionToken(time.Unix(expiry, 0))
 	return hmac.Equal([]byte(cookie.Value), []byte(expected))
 }
+
 func sameOrigin(r *http.Request) bool {
 	if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
 		return false
@@ -141,6 +147,10 @@ func (g *gateway) handleAuth(w http.ResponseWriter, r *http.Request, path string
 	switch {
 	case path == "/api/auth/session" && r.Method == http.MethodGet:
 		required := g.config.authPassword != "" || (g.config.platform == "docker" || g.config.platform == "linux")
+		if g.config.capabilities != nil {
+			// 能力驱动：设了口令或以 TCP 对外监听就必须登录；否则仅本机入口。
+			required = g.config.authPassword != "" || g.config.listenAddr != ""
+		}
 		if g.config.localTrusted {
 			// 本机受信入口：回环来源无需登录，非回环来源一律视为需要凭据。
 			required = !isLoopbackRequest(r)

@@ -61,6 +61,14 @@ func (g *gateway) runtimeCapabilities() map[string]any {
 	if platform == "" {
 		platform = "fnos"
 	}
+	if g.config.capabilities != nil {
+		// W3b：能力由平台 SPI 声明，不再按平台名推断（01 §5.3 / §9.3）。
+		caps := map[string]bool{}
+		for key, value := range g.config.capabilities {
+			caps[key] = value
+		}
+		return map[string]any{"platform": platform, "displayName": runtimeDisplayName(platform), "version": coreVersion(), "capabilities": caps}
+	}
 	native := platform == "fnos"
 	return map[string]any{"platform": platform, "displayName": runtimeDisplayName(platform), "version": coreVersion(), "capabilities": map[string]bool{
 		"appIcons": native, "appUpdates": native, "hostProxyEnvironment": native, "nativeFolderAuthorization": native, "externalCore": native,

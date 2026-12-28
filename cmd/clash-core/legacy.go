@@ -7,6 +7,7 @@ import (
 
 	"github.com/Muzi2333/clash-core/internal/api/legacy"
 	"github.com/Muzi2333/clash-core/internal/platform"
+	coreapi "github.com/Muzi2333/clash-core/pkg/api"
 )
 
 // newLegacyGateway 按平台 SPI 的目录布局装配 W2 兼容层（旧 web 网关）。
@@ -39,6 +40,7 @@ func newLegacyGateway(adapter platform.Adapter, opt serveOptions) *legacy.Gatewa
 		trusted = false
 	}
 
+	caps := adapter.Capabilities()
 	return legacy.New(legacy.Options{
 		Platform:         platformID,
 		ConfigDir:        paths.ConfigDir,
@@ -52,7 +54,28 @@ func newLegacyGateway(adapter platform.Adapter, opt serveOptions) *legacy.Gatewa
 		AccessiblePaths:  platform.EnvOr("CORE_ACCESSIBLE_PATHS", ""),
 		PrivilegedSocket: legacyPrivateSocket(paths),
 		ReleaseRepo:      platform.EnvOr("CORE_RELEASE_REPO", ""),
+		Capabilities:     capabilityMap(caps),
 	})
+}
+
+// capabilityMap 把 SPI 能力矩阵转成旧网关 /api/runtime 使用的字段表
+// （W2 的旧字段保持不变，同时补齐 W1 新增的 8 个能力字段）。
+func capabilityMap(caps coreapi.Capabilities) map[string]bool {
+	return map[string]bool{
+		"appIcons":                  caps.AppIcons,
+		"appUpdates":                caps.AppUpdates,
+		"hostProxyEnvironment":      caps.HostProxyEnvironment,
+		"nativeFolderAuthorization": caps.FolderAuth,
+		"externalCore":              caps.ExternalCore,
+		"tun":                       caps.Tun,
+		"bypassRouter":              caps.BypassRouter,
+		"installedApps":             caps.InstalledApps,
+		"foreground":                caps.Foreground,
+		"autoStart":                 caps.AutoStart,
+		"deepLink":                  caps.DeepLink,
+		"proxyAuth":                 caps.ProxyAuth,
+		"uiLanguage":                caps.UILanguage,
+	}
 }
 
 // legacyPrivateSocket 返回特权 helper 的本地通信地址。

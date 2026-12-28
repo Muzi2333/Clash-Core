@@ -37,6 +37,9 @@ type Options struct {
 	AccessiblePaths string
 	// ReleaseRepo 可选：应用内更新检查的仓库（W6 再接入新发布通道）。
 	ReleaseRepo string
+	// Capabilities 可选：平台 SPI 声明的能力矩阵（W3b）。
+	// 非 nil 时 /api/runtime 的能力由它输出，不再按平台名推断。
+	Capabilities map[string]bool
 }
 
 // Gateway 是旧 web 逻辑（W2b 迁入为库包）的门面，实现 http.Handler。
@@ -58,6 +61,7 @@ func New(opts Options) *Gateway {
 		privilegedSocket:   opts.PrivilegedSocket,
 		accessiblePaths:    opts.AccessiblePaths,
 		releaseRepo:        opts.ReleaseRepo,
+		capabilities:       opts.Capabilities,
 		settingsFile:       filepath.Join(opts.ConfigDir, "settings.json"),
 		selectedFile:       filepath.Join(opts.ConfigDir, "selected.json"),
 		managedConfigFile:  filepath.Join(opts.ConfigDir, "config.yaml"),

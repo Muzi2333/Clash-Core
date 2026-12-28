@@ -39,6 +39,7 @@ type config struct {
 	authSecure   bool
 	// localTrusted 表示本机回环受信入口（桌面壳/本地服务），免登录且不要求 CSRF。
 	localTrusted       bool
+	capabilities       map[string]bool
 	socketPath         string
 	publicDir          string
 	gateway            string
