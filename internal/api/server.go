@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/Muzi2333/clash-core/internal/platform"
 	"github.com/Muzi2333/clash-core/internal/version"
@@ -24,6 +25,10 @@ type Deps struct {
 	Commit string
 	// DisplayName 为空时取环境变量 CORE_DISPLAY_NAME，未设置则为 Clash。
 	DisplayName string
+	// Legacy 是 W2 兼容层（旧 web 网关），挂载在回退路径上：
+	// /api/v1/* 仍由本包按新契约处理，其余 /api/* 与静态资源交给 Legacy。
+	// W4（UI 迁入）后逐步以 /api/v1 替换旧端点，W3 收敛后移除。
+	Legacy http.Handler
 }
 
 // RouteInfo 描述一条已注册路由（供契约测试使用）。
@@ -86,6 +91,7 @@ func New(deps Deps) *Server {
 }
 
 // Handler 返回带 panic 恢复的 HTTP 处理器。
+// 路由优先级：/api/v1/*（新契约）> Legacy（旧湖关兼容）> 404。
 func (s *Server) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
@@ -93,6 +99,10 @@ func (s *Server) Handler() http.Handler {
 				writeError(w, http.StatusInternalServerError, coreapi.CodeInternalError, "服务内部错误", false)
 			}
 		}()
+		if s.deps.Legacy != nil && !strings.HasPrefix(r.URL.Path, coreapi.BasePath+"/") && r.URL.Path != coreapi.BasePath {
+			s.deps.Legacy.ServeHTTP(w, r)
+			return
+		}
 		s.mux.ServeHTTP(w, r)
 	})
 }

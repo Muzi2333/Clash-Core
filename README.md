@@ -2,7 +2,7 @@
 
 **Mihomo / Clash 核心能力平台** —— 无界面的代理核心管理服务，把订阅、配置、规则、代理、连接、日志、DNS、网络、TUN、系统代理、内核与 GEO 的全部管理能力收敛为一个统一接口平台；平台相关实现通过 SPI 隔离，Windows / Linux / fnOS / Android 等外壳（Clash-App）共用同一个核心。
 
-> 状态：**P1 Windows · W1 完成，W2 业务搬迁进行中（W2a 自包含 internal 包已迁入）**。`docs/00–05` 为设计基线；交付顺序见 `docs/05-实施计划与里程碑.md` §2。
+> 状态：**P1 Windows · W1 完成，W2 业务搬迁完成（W2a 自包含包 + W2b 旧 web 网关，均迁入 `internal/`）**。`docs/00–05` 为设计基线；交付顺序见 `docs/05-实施计划与里程碑.md` §2。
 >
 > **免责声明**：本项目是独立开源项目，与 Clash 原作者（Dreamacro）及 MetaCubeX 官方无关；上游致谢见文末。
 
@@ -24,11 +24,13 @@
 | [docs/04-命名与构建发布规范.md](docs/04-命名与构建发布规范.md) | 仓库形态（双仓 + 平台分目录）、命名/品牌层级、纯 CI 构建（本地零工具链）、Actions 骨架 |
 | [docs/05-实施计划与里程碑.md](docs/05-实施计划与里程碑.md) | 平台交付顺序与门控（Windows→Android→FnOS→Linux）、DoD 与测验清单、W1–W7 WBS、契约治理、风险回退 |
 
-## 当前进度（P1 Windows · W1 完成 / W2 进行中）
+## 当前进度（P1 Windows · W1 完成 / W2 完成）
 
 ```
-cmd/clash-core/                    入口：serve / version / doctor
-internal/api/                      /api/v1 路由（health、runtime）+ 契约测试
+cmd/clash-core/                    入口：serve / version / doctor（serve 同时挂载 /api/v1 与旧 /api/*）
+internal/api/                      /api/v1 路由（health、runtime）+ 契约测试 + Legacy 回退挂载
+internal/api/legacy/               旧 web 网关（W2b 迁入：31 文件，门面 Options/New/Handler/Start/Shutdown）
+internal/privileged/               特权 helper 客户端（W2b 随迁，W3 改为 SPI transport）
 internal/platform/                 SPI 接口、注册表、路径覆盖环境变量
 internal/version/                  版本信息（ldflags 注入）
 platform/{windows,linux,darwin}/    各平台最小实现（数据目录、能力矩阵）
@@ -49,7 +51,10 @@ go vet ./... && go test ./...
 go run ./cmd/clash-core serve --role=web --listen 127.0.0.1:17890
 curl http://127.0.0.1:17890/api/v1/health
 curl http://127.0.0.1:17890/api/v1/runtime
+curl http://127.0.0.1:17890/api/health        # 旧 /api/* 兼容别名（W2 期间保留）
 ```
+
+旧网关相关环境变量：`CORE_CONFIG_DIR` / `CORE_STATE_DIR`（数据目录，来自平台 SPI 亦可）、`CORE_PUBLIC_DIR`（静态资源）、`CORE_LOCAL_TRUSTED=0|1`（本机回环是否免登录，Windows 默认开启）、`CORE_AUTH_USER` / `APP_AUTH_PASSWORD`（远程访问口令）、`PRIV_SOCKET_PATH`（helper 本地 socket）。
 
 接口契约：成功响应 `{ "data": ... }`；失败响应 `{ "error": { "code", "message", "retryable" } }`。详细阶段计划见 `docs/05-实施计划与里程碑.md`。
 

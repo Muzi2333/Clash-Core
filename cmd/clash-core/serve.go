@@ -61,11 +61,20 @@ func runWeb(ctx context.Context, opt serveOptions, stdout, stderr io.Writer) int
 		return 1
 	}
 
-	handler := api.New(api.Deps{Platform: adapter}).Handler()
+	gw := newLegacyGateway(adapter, opt)
+	handler := api.New(api.Deps{Platform: adapter, Legacy: legacyDeps(gw)}).Handler()
 	srv := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
+
+	bg, stopBackground := context.WithCancel(context.Background())
+	defer stopBackground()
+	gw.Start(bg)
+	defer func() {
+		stopBackground()
+		gw.Shutdown(context.Background())
+	}()
 
 	fmt.Fprintf(stdout, "clash-core %s 已启动: http://%s (role=web, platform=%s)\n",
 		version.Get(), ln.Addr().String(), adapter.ID())

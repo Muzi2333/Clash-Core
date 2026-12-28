@@ -68,6 +68,15 @@ func TestServeWebEndToEnd(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
+	t.Setenv("CORE_CONFIG_DIR", t.TempDir())
+	t.Setenv("CORE_STATE_DIR", t.TempDir())
+	t.Setenv("CORE_RUNTIME_DIR", t.TempDir())
+	t.Setenv("CORE_PUBLIC_DIR", "")
+	t.Setenv("PUBLIC_DIR", "")
+	t.Setenv("APP_DIR", "")
+	// 让测试在任意平台（CI 为 linux）都把本机回环视为受信入口。
+	t.Setenv("CORE_LOCAL_TRUSTED", "1")
+
 	ready := make(chan string, 1)
 	var out, errOut bytes.Buffer
 	done := make(chan int, 1)
@@ -116,6 +125,37 @@ func TestServeWebEndToEnd(t *testing.T) {
 	}
 	if runtimeInfo.Data.Platform == "" || runtimeInfo.Data.Version == "" || runtimeInfo.Data.DisplayName == "" {
 		t.Fatalf("runtime 响应不完整：%+v", runtimeInfo.Data)
+	}
+
+	// W2b：旧 /api/* 兼容路径仍由 legacy 网关提供（与 /api/v1 契约共存）。
+	legacyResp, err := http.Get("http://" + addr + "/api/health")
+	if err != nil {
+		t.Fatalf("请求旧 /api/health 失败: %v", err)
+	}
+	defer legacyResp.Body.Close()
+	if legacyResp.StatusCode != http.StatusOK {
+		t.Fatalf("旧 /api/health 状态码应为 200，实际 %d", legacyResp.StatusCode)
+	}
+	var legacyHealth struct {
+		OK      bool   `json:"ok"`
+		App     string `json:"app"`
+		Version string `json:"version"`
+	}
+	if err := json.NewDecoder(legacyResp.Body).Decode(&legacyHealth); err != nil {
+		t.Fatalf("解析旧 /api/health 失败: %v", err)
+	}
+	if !legacyHealth.OK || legacyHealth.App == "" || legacyHealth.Version == "" {
+		t.Fatalf("旧 /api/health 响应不符：%+v", legacyHealth)
+	}
+
+	// 旧 /api/config/raw：Windows 本地受信入口免登录，应返回 200（无配置时为占位 YAML）。
+	rawResp, err := http.Get("http://" + addr + "/api/config/raw")
+	if err != nil {
+		t.Fatalf("请求旧 /api/config/raw 失败: %v", err)
+	}
+	defer rawResp.Body.Close()
+	if rawResp.StatusCode != http.StatusOK {
+		t.Fatalf("旧 /api/config/raw 在本地受信入口应返回 200，实际 %d", rawResp.StatusCode)
 	}
 
 	cancel()
