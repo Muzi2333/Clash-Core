@@ -27,6 +27,11 @@ func (fakeAdapter) Elevation() platform.Elevation {
 
 func (fakeAdapter) CoreBinaryName() string { return "mihomo.exe" }
 
+func (fakeAdapter) Process() platform.ProcessManager { return nil }
+func (fakeAdapter) Fs() platform.FsAdapter           { return nil }
+func (fakeAdapter) Tun() platform.TunAdapter         { return nil }
+func (fakeAdapter) Proxy() platform.ProxyAdapter     { return nil }
+
 func newTestHandler(t *testing.T) http.Handler {
 	t.Helper()
 	return New(Deps{

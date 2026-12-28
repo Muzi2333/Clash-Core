@@ -12,10 +12,10 @@
 package darwin
 
 import (
-	"os"
 	"path/filepath"
 
 	"github.com/Muzi2333/clash-core/internal/platform"
+	"github.com/Muzi2333/clash-core/internal/platform/platformunix"
 	"github.com/Muzi2333/clash-core/pkg/api"
 )
 
@@ -44,13 +44,27 @@ func (a *adapter) Capabilities() api.Capabilities {
 
 func (a *adapter) CoreBinaryName() string { return "mihomo" }
 
-// Elevation 目前仅判断进程是否以 root 运行；真实特权检测在后续实现。
+// Elevation 返回当前进程是否以 root 运行。
 func (a *adapter) Elevation() platform.Elevation {
 	return platform.Elevation{
 		Level:    platform.ElevationOptional,
-		Elevated: os.Geteuid() == 0,
+		Elevated: platformunix.Elevated(),
 	}
 }
+
+// Process 返回 macOS 进程管理实现（Unix 共用，无 /proc 时退化 pgrep）。
+func (a *adapter) Process() platform.ProcessManager {
+	return platformunix.NewProcessManager(a.Paths(), a.CoreBinaryName())
+}
+
+// Fs 返回基于 access(2) 的文件可写性判定。
+func (a *adapter) Fs() platform.FsAdapter { return platformunix.FsAdapter{} }
+
+// Tun 返回 macOS 最小占位实现（交付暂缓）。
+func (a *adapter) Tun() platform.TunAdapter { return newTunAdapter() }
+
+// Proxy 返回 macOS 最小占位实现（交付暂缓）。
+func (a *adapter) Proxy() platform.ProxyAdapter { return newProxyAdapter() }
 
 func (a *adapter) Paths() platform.PathLayout {
 	home := platform.UserHomeDir()

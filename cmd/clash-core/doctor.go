@@ -21,7 +21,7 @@ type doctorCheck struct {
 }
 
 // doctorReport 是 `clash-core doctor` 的结构化输出。
-// W1 仅校验版本/平台/数据目录；内核、TUN、系统代理等检查在 W2/W3 追加。
+// 校验项：版本/平台/数据目录（W1）+ TUN 探测与系统代理支持（W3）。
 type doctorReport struct {
 	Version      string               `json:"version"`
 	Commit       string               `json:"commit"`
@@ -30,6 +30,8 @@ type doctorReport struct {
 	Elevation    platform.Elevation   `json:"elevation"`
 	Paths        platform.PathLayout  `json:"paths"`
 	Capabilities coreapi.Capabilities `json:"capabilities"`
+	Tun          *platform.TunProbe   `json:"tun,omitempty"`
+	Proxy        string               `json:"proxy,omitempty"`
 	Checks       []doctorCheck        `json:"checks"`
 }
 
@@ -61,6 +63,16 @@ func cmdDoctor(args []string, stdout, stderr io.Writer) int {
 			checkWritable("stateDir", paths.StateDir),
 			checkWritable("runtimeDir", paths.RuntimeDir),
 		},
+	}
+	if tun := adapter.Tun(); tun != nil {
+		probe := tun.Probe()
+		report.Tun = &probe
+	}
+	if proxy := adapter.Proxy(); proxy != nil {
+		report.Proxy = "unsupported"
+		if proxy.Supported() {
+			report.Proxy = "supported"
+		}
 	}
 
 	enc := json.NewEncoder(stdout)

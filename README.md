@@ -2,7 +2,7 @@
 
 **Mihomo / Clash 核心能力平台** —— 无界面的代理核心管理服务，把订阅、配置、规则、代理、连接、日志、DNS、网络、TUN、系统代理、内核与 GEO 的全部管理能力收敛为一个统一接口平台；平台相关实现通过 SPI 隔离，Windows / Linux / fnOS / Android 等外壳（Clash-App）共用同一个核心。
 
-> 状态：**P1 Windows · W1 完成，W2 业务搬迁完成（W2a 自包含包 + W2b 旧 web 网关，均迁入 `internal/`）**。`docs/00–05` 为设计基线；交付顺序见 `docs/05-实施计划与里程碑.md` §2。
+> 状态：**P1 Windows · W1 完成，W2 业务搬迁完成，W3 SPI 化进行中（W3a 平台 SPI 全接口 + 三平台实现已完成）**。`docs/00–05` 为设计基线；交付顺序见 `docs/05-实施计划与里程碑.md` §2。
 >
 > **免责声明**：本项目是独立开源项目，与 Clash 原作者（Dreamacro）及 MetaCubeX 官方无关；上游致谢见文末。
 
@@ -24,16 +24,17 @@
 | [docs/04-命名与构建发布规范.md](docs/04-命名与构建发布规范.md) | 仓库形态（双仓 + 平台分目录）、命名/品牌层级、纯 CI 构建（本地零工具链）、Actions 骨架 |
 | [docs/05-实施计划与里程碑.md](docs/05-实施计划与里程碑.md) | 平台交付顺序与门控（Windows→Android→FnOS→Linux）、DoD 与测验清单、W1–W7 WBS、契约治理、风险回退 |
 
-## 当前进度（P1 Windows · W1 完成 / W2 完成）
+## 当前进度（P1 Windows · W1 / W2 完成，W3 进行中）
 
 ```
 cmd/clash-core/                    入口：serve / version / doctor（serve 同时挂载 /api/v1 与旧 /api/*）
 internal/api/                      /api/v1 路由（health、runtime）+ 契约测试 + Legacy 回退挂载
 internal/api/legacy/               旧 web 网关（W2b 迁入：31 文件，门面 Options/New/Handler/Start/Shutdown）
 internal/privileged/               特权 helper 客户端（W2b 随迁，W3 改为 SPI transport）
-internal/platform/                 SPI 接口、注册表、路径覆盖环境变量
+internal/platform/                 SPI 接口（Adapter + Process/Fs/Tun/Proxy）、注册表、能力矩阵
+internal/platform/platformunix/    Unix 共用 SPI（/proc 进程、access 可写判定）
 internal/version/                  版本信息（ldflags 注入）
-platform/{windows,linux,darwin}/    各平台最小实现（数据目录、能力矩阵）
+platform/{windows,linux,darwin}/   各平台 SPI 实现（数据目录、能力矩阵、进程/TUN/系统代理）
 pkg/api/                           Go 契约类型 + openapi.yaml（唯一契约源）
 internal/configyaml/               YAML 增强/校验（W2a，从 Clash-Manager 迁入）
 internal/mihomo/                   Mihomo Controller 客户端（W2a）

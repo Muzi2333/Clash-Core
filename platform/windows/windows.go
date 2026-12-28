@@ -13,6 +13,8 @@ package windows
 import (
 	"path/filepath"
 
+	"golang.org/x/sys/windows"
+
 	"github.com/Muzi2333/clash-core/internal/platform"
 	"github.com/Muzi2333/clash-core/pkg/api"
 )
@@ -42,10 +44,27 @@ func (a *adapter) Capabilities() api.Capabilities {
 
 func (a *adapter) CoreBinaryName() string { return "mihomo.exe" }
 
-// Elevation 在 W1 先声明等级；真实的管理员令牌检测在 W3（C2）接入。
+// Elevation 返回 UAC 提权状态（真实检测，来自当前进程令牌）。
 func (a *adapter) Elevation() platform.Elevation {
-	return platform.Elevation{Level: platform.ElevationOptional}
+	return platform.Elevation{
+		Level:    platform.ElevationOptional,
+		Elevated: windows.GetCurrentProcessToken().IsElevated(),
+	}
 }
+
+// Process 返回 Windows 进程管理实现。
+func (a *adapter) Process() platform.ProcessManager {
+	return newProcessManager(a.Paths(), a.CoreBinaryName())
+}
+
+// Fs 返回 Windows 文件系统判定实现。
+func (a *adapter) Fs() platform.FsAdapter { return fsAdapter{} }
+
+// Tun 返回 Windows TUN 适配实现（Wintun）。
+func (a *adapter) Tun() platform.TunAdapter { return newTunAdapter(a.Paths()) }
+
+// Proxy 返回 Windows 系统代理实现（注册表 Internet Settings）。
+func (a *adapter) Proxy() platform.ProxyAdapter { return newProxyAdapter() }
 
 func (a *adapter) Paths() platform.PathLayout {
 	home := platform.UserHomeDir()

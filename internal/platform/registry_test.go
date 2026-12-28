@@ -17,6 +17,10 @@ func (s stubAdapter) Capabilities() coreapi.Capabilities { return s.caps }
 func (s stubAdapter) Paths() PathLayout                  { return s.paths }
 func (s stubAdapter) Elevation() Elevation               { return Elevation{Level: ElevationNone} }
 func (s stubAdapter) CoreBinaryName() string             { return "mihomo" }
+func (s stubAdapter) Process() ProcessManager            { return nil }
+func (s stubAdapter) Fs() FsAdapter                      { return nil }
+func (s stubAdapter) Tun() TunAdapter                    { return nil }
+func (s stubAdapter) Proxy() ProxyAdapter                { return nil }
 
 // resetRegistry 清空全局注册表，测试结束后再次清空，避免互相污染。
 func resetRegistry(t *testing.T) {

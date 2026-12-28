@@ -49,9 +49,11 @@ type Elevation struct {
 
 // Adapter 是平台适配 SPI。
 //
-// W1（C0 骨架）先收敛身份、能力、路径与内核二进制名；Process / Tun / Proxy /
-// Firewall / InstalledApps / Notify / Update / DeepLink 等子接口在 W3（C2 SPI 化）
-// 补齐。平台实现只依赖标准库（必要时 golang.org/x/sys），不得反向依赖 internal/core。
+// W1（C0 骨架）收敛了身份、能力、路径与内核二进制名；W3（C2 SPI 化）补齐
+// Process / Fs / Tun / Proxy 四组子接口。Firewall / InstalledApps / Notify /
+// Update / DeepLink 等能力随对应平台阶段（P3 FnOS、P4 Linux 等）按需扩展，
+// 扩展前由 Capabilities 声明为 false，业务侧不得假定其存在。
+// 平台实现只依赖标准库（必要时 golang.org/x/sys），不得反向依赖 internal/core。
 type Adapter interface {
 	// ID 返回平台标识（如 windows / linux / macos）。
 	ID() PlatformID
@@ -63,4 +65,13 @@ type Adapter interface {
 	Elevation() Elevation
 	// CoreBinaryName 返回该平台托管的 Mihomo 内核文件名（mihomo.exe / mihomo）。
 	CoreBinaryName() string
+
+	// Process 返回内核进程管理实现（W3 起）。
+	Process() ProcessManager
+	// Fs 返回平台文件系统判定实现（W3 起）。
+	Fs() FsAdapter
+	// Tun 返回 TUN 适配实现（W3 起）；平台不支持时返回 nil。
+	Tun() TunAdapter
+	// Proxy 返回系统代理实现（W3 起）；平台不支持时返回 nil。
+	Proxy() ProxyAdapter
 }
