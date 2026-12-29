@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -69,13 +71,32 @@ func TestServeHelperEndToEnd(t *testing.T) {
 	t.Setenv("CLASH_HELPER_ALLOW_NON_ROOT", "1")
 	t.Setenv("CORE_HELPER_TOKEN", "test-token")
 
+	// 平台传输：Windows 为回环 TCP，Unix 为 Unix domain socket。
+	// 显式 --listen 在 Unix 上按 socket 路径解释，故用临时目录下的路径。
+	listenAddr := "127.0.0.1:0"
+	unixSocket := ""
+	if runtime.GOOS != "windows" {
+		unixSocket = filepath.Join(t.TempDir(), "helper.sock")
+		listenAddr = unixSocket
+	}
+	httpClient := &http.Client{}
+	baseURL := ""
+	if unixSocket != "" {
+		httpClient.Transport = &http.Transport{
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, "unix", unixSocket)
+			},
+		}
+		baseURL = "http://localhost"
+	}
+
 	ready := make(chan string, 1)
 	var out, errOut bytes.Buffer
 	done := make(chan int, 1)
 	go func() {
 		done <- runHelper(ctx, serveOptions{
 			role:    "helper",
-			listen:  "127.0.0.1:0",
+			listen:  listenAddr,
 			onReady: func(addr string) { ready <- addr },
 		}, &out, &errOut)
 	}()
@@ -86,16 +107,19 @@ func TestServeHelperEndToEnd(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("helper 服务未在 5 秒内就绪")
 	}
+	if baseURL == "" {
+		baseURL = "http://" + address
+	}
 	request := func(path, token string) *http.Response {
 		t.Helper()
-		req, err := http.NewRequest(http.MethodGet, "http://"+address+path, nil)
+		req, err := http.NewRequest(http.MethodGet, baseURL+path, nil)
 		if err != nil {
 			t.Fatalf("构造请求失败: %v", err)
 		}
 		if token != "" {
 			req.Header.Set("Authorization", "Bearer "+token)
 		}
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := httpClient.Do(req)
 		if err != nil {
 			t.Fatalf("请求 %s 失败: %v", path, err)
 		}
