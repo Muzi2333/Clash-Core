@@ -30,7 +30,12 @@ func (g *gateway) helperJSON(ctx context.Context, method, apiPath string, payloa
 func (g *gateway) handleSystemAPI(w http.ResponseWriter, r *http.Request, requestPath string) bool {
 	switch {
 	case requestPath == "/api/system/installed-apps" && r.Method == http.MethodGet:
-		if g.config.platform != "fnos" {
+		// 能力驱动（W3b）：installedApps 由平台 SPI 声明；无能力表时保持旧平台判断。
+		installedApps := g.config.platform == "fnos"
+		if g.config.capabilities != nil {
+			installedApps = g.config.capabilities["installedApps"]
+		}
+		if !installedApps {
 			writeJSON(w, 409, map[string]string{"error": "此功能仅适用于 fnOS 原生应用"})
 			return true
 		}

@@ -167,9 +167,9 @@ type ProxyAdapter interface {
 // CapabilityMatrix 是 01 设计文档 §5.3 的机器可读版本，供平台实现的自测
 // 与文档一致性检查使用（新增平台或调整能力时一并修改）。
 var CapabilityMatrix = map[PlatformID]Capabilities{
-	Windows: {Tun: true, HostProxyEnvironment: true, InstalledApps: true, AppUpdates: true, ExternalCore: true, AutoStart: true, DeepLink: true, ProxyAuth: true, UILanguage: true},
+	Windows: {Tun: true, HostProxyEnvironment: true, ExternalCore: true, AutoStart: true, DeepLink: true, ProxyAuth: true, UILanguage: true},
 	Linux:   {Tun: true, HostProxyEnvironment: true, BypassRouter: true, AppUpdates: true, ExternalCore: true, AutoStart: true, DeepLink: true, ProxyAuth: true, UILanguage: true},
-	FnOS:    {Tun: true, HostProxyEnvironment: true, BypassRouter: true, InstalledApps: true, AppIcons: true, AppUpdates: true, ExternalCore: true, AutoStart: true, DeepLink: true, ProxyAuth: true, UILanguage: true},
+	FnOS:    {Tun: true, HostProxyEnvironment: true, BypassRouter: true, InstalledApps: true, AppIcons: true, AppUpdates: true, ExternalCore: true, AutoStart: true, DeepLink: true, FolderAuth: true, ProxyAuth: true, UILanguage: true},
 	Docker:  {Tun: true, ExternalCore: true},
 	Android: {Tun: true, InstalledApps: true, AppIcons: true, AppUpdates: true, Foreground: true, AutoStart: true, DeepLink: true, ProxyAuth: true, UILanguage: true},
 	MacOS:   {Tun: true, HostProxyEnvironment: true, InstalledApps: true, AppUpdates: true, ExternalCore: true, AutoStart: true, DeepLink: true, ProxyAuth: true, UILanguage: true},

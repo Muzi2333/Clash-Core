@@ -34,14 +34,20 @@ jobs:
         if: steps.detect.outputs.present == 'true'
         run: go test ./...
 
-      - name: 平台分支检查（internal/core 不得出现 runtime.GOOS）
+      - name: 平台分支检查（业务代码不得出现 runtime.GOOS）
         run: |
-          if [ ! -d internal/core ]; then echo "internal/core 尚未就绪，跳过"; exit 0; fi
-          if grep -rn --include='*.go' 'runtime\.GOOS' internal/core/; then
-            echo "::error::internal/core 禁止出现 runtime.GOOS，应通过 platform SPI 实现"
+          set -uo pipefail
+          # 允许清单：平台实现自身（platformunix）与构建信息采集（version）。
+          # 忽略注释行（adapter.go 的说明文字会提到 runtime.GOOS）。
+          allow='^internal/platform/platformunix/|^internal/version/'
+          hits=$(grep -rn --include='*.go' --exclude='*_test.go' 'runtime\.GOOS' internal/ cmd/ \
+            | grep -Ev "$allow" | grep -Ev ':[0-9]+:[[:space:]]*//' || true)
+          if [ -n "$hits" ]; then
+            echo "$hits"
+            echo "::error::业务代码禁止出现 runtime.GOOS，应通过 platform SPI 实现"
             exit 1
           fi
-          echo "OK: internal/core 无平台分支"
+          echo "OK: 业务代码无平台分支"
 
       - name: 设计阶段提示
         if: steps.detect.outputs.present == 'false'

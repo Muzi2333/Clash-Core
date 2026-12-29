@@ -250,16 +250,22 @@ type Adapter interface {
 |---|---|---|---|---|---|---|---|
 | `tun` | ✅（管理员） | ✅ | ✅ | ✅（host 模式） | ✅（VPN） | ✅ | ✅（隧道扩展） |
 | `hostProxyEnvironment` | ✅（注册表） | ✅（env 文件） | ✅（env 文件） | ❌ | ❌（可选 Wi-Fi 代理） | ✅（networksetup） | ❌ |
-| `bypassRouter` | ❌ | ✅ | ✅ | ❌（bridge） | ❌ | 可选 | ❌ |
-| `installedApps` | ✅（可选） | ❌ | ✅ | ❌ | ✅ | ✅（可选） | ❌ |
+| `bypassRouter` | ❌ | ✅ | ✅ | ❌（bridge） | ❌ | ❌（可选） | ❌ |
+| `installedApps` | ❌（可选，P1 未实现） | ❌ | ✅ | ❌ | ✅ | ✅（可选） | ❌ |
 | `appIcons` | ❌（用系统图标） | ❌ | ✅ | ❌ | ✅（自适应图标） | ❌ | ❌ |
-| `appUpdates` | ✅（安装包/updater） | ✅（DEB） | ✅（应用中心） | ❌（拉镜像） | ✅（APK/商店） | ✅ | ✅（商店） |
+| `appUpdates` | ❌（P1 暂未接入外壳更新，W6） | ✅（DEB） | ✅（应用中心） | ❌（拉镜像） | ✅（APK/商店） | ✅ | ✅（商店） |
 | `externalCore` | ✅ | ✅ | ✅ | ✅ | ❌（内置嵌入） | ✅ | ❌ |
 | `foreground` | ❌ | ❌ | ❌ | ❌ | ✅（前台服务保活） | ❌ | ❌ |
 | `autoStart` | ✅（注册表 Run / 计划任务） | ✅（systemd） | ✅（fnOS） | ❌ | ✅（BOOT_COMPLETED → 仅代理模式） | ✅ | ❌ |
-| `deepLink` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `deepLink` | ✅ | ✅ | ✅ | ❌（无桌面壳） | ✅ | ✅ | ✅ |
+| `nativeFolderAuthorization` | ❌ | ❌ | ✅（fnOS 访问权限） | ❌ | ❌ | ❌ | ❌ |
+| `proxyAuth` | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ |
+| `uiLanguage` | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ |
 
 > 前端 `runtime.ts` 不再用 `platform === 'windows'` 判断显示哪些功能，而是**按 capability 字段**判断。这样新增平台不用改前端任何判断分支。
+>
+> 校验：`internal/platform` 的 `TestCapabilityMatrixMatchesDesignDoc` 会解析本表并与 `CapabilityMatrix` 逐项比对；改动任一方都会导致 CI 失败。
+> 说明：Windows 的 `installedApps` 标注为「可选」，P1 阶段 helper 未实现 Windows 已装程序枚举（非 fnOS 平台返回 409），故能力矩阵按实际声明为 `false`；后续实现后再开启。
 
 ---
 

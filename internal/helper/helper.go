@@ -101,7 +101,7 @@ func New(adapter platform.Adapter, opts Options) (*Server, error) {
 	return h, nil
 }
 
-// isWindows 报告当前平台是否为 Windows（通过 SPI 的平台标识，不使用 runtime.GOOS）。
+// isWindows 报告当前平台是否为 Windows（通过 SPI 的平台标识，不使用运行时 GOOS 常量）。
 func (h *Server) isWindows() bool { return h.adapter.ID() == platform.Windows }
 
 // proxySupported 报告当前平台是否支持系统代理管理。

@@ -32,8 +32,6 @@ func (a *adapter) Capabilities() api.Capabilities {
 	return api.Capabilities{
 		Tun:                  true,
 		HostProxyEnvironment: true,
-		InstalledApps:        true,
-		AppUpdates:           true,
 		ExternalCore:         true,
 		AutoStart:            true,
 		DeepLink:             true,
