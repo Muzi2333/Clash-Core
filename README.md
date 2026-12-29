@@ -2,7 +2,7 @@
 
 **Mihomo / Clash 核心能力平台** —— 无界面的代理核心管理服务，把订阅、配置、规则、代理、连接、日志、DNS、网络、TUN、系统代理、内核与 GEO 的全部管理能力收敛为一个统一接口平台；平台相关实现通过 SPI 隔离，Windows / Linux / fnOS / Android 等外壳（Clash-App）共用同一个核心。
 
-> 状态：**P1 Windows · W1 完成，W2 业务搬迁完成，W3 SPI 化进行中（W3a 平台 SPI 全接口、W3b legacy 网关能力驱动、W3c helper 角色收敛已完成）**。`docs/00–05` 为设计基线；交付顺序见 `docs/05-实施计划与里程碑.md` §2。
+> 状态：**P1 Windows · W1 完成，W2 业务搬迁完成，W3 SPI 化完成并通过验收（W3a 平台 SPI 全接口、W3b legacy 网关能力驱动、W3c helper 角色收敛、W3 验收：能力矩阵与 01 §5.3 文档一致性测试 + 全业务目录平台分支门禁）**。`docs/00–05` 为设计基线；交付顺序见 `docs/05-实施计划与里程碑.md` §2。
 >
 > **免责声明**：本项目是独立开源项目，与 Clash 原作者（Dreamacro）及 MetaCubeX 官方无关；上游致谢见文末。
 
@@ -24,7 +24,7 @@
 | [docs/04-命名与构建发布规范.md](docs/04-命名与构建发布规范.md) | 仓库形态（双仓 + 平台分目录）、命名/品牌层级、纯 CI 构建（本地零工具链）、Actions 骨架 |
 | [docs/05-实施计划与里程碑.md](docs/05-实施计划与里程碑.md) | 平台交付顺序与门控（Windows→Android→FnOS→Linux）、DoD 与测验清单、W1–W7 WBS、契约治理、风险回退 |
 
-## 当前进度（P1 Windows · W1 / W2 完成，W3 进行中）
+## 当前进度（P1 Windows · W1 / W2 完成，W3 完成并验收）
 
 ```
 cmd/clash-core/                    入口：serve --role=web|helper / version / doctor
