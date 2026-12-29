@@ -148,8 +148,15 @@ func readVersion(binary string) string {
 
 // managedPortConflict 检查托管内核声明的端口是否被其他程序占用。
 // 仅返回 EADDRINUSE 类冲突；配置读取失败或端口空闲时返回 nil。
+//
+// 托管内核仍在运行时端口必然被它自己监听，checkManagedPorts 的试绑必然返回
+// EADDRINUSE；此时冲突检测无意义，会把自己误报成「端口被占用」。因此只有
+// 托管进程不存在（未启动或已退出）时才做该探测。
 func (h *Server) managedPortConflict() error {
 	if h.readMode() == "external" {
+		return nil
+	}
+	if proc := h.managedProcess(); proc != nil {
 		return nil
 	}
 	err := h.checkManagedPorts()
