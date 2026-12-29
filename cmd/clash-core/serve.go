@@ -35,13 +35,24 @@ func cmdServe(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
+	if opt.role == "helper" {
+		// helper 未显式指定 --listen 时使用平台默认地址（Unix socket 或 Windows 回环 TCP），
+		// 不复用 web 的默认 TCP 端口。
+		listenSet := false
+		fs.Visit(func(f *flag.Flag) {
+			if f.Name == "listen" {
+				listenSet = true
+			}
+		})
+		if !listenSet {
+			opt.listen = ""
+		}
+	}
 	switch opt.role {
 	case "web":
 		return runWeb(ctx, opt, stdout, stderr)
 	case "helper":
-		// 特权执行层（helper 角色）在 W3（C2 SPI 化 / C3 helper 收敛）落地。
-		fmt.Fprintln(stderr, "clash-core: helper 角色尚未实现（特权执行层计划在 W3 落地）")
-		return 1
+		return runHelper(ctx, opt, stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "clash-core: 未知角色 %q（可选 web | helper）\n", opt.role)
 		return 2

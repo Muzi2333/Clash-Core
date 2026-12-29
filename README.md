@@ -2,7 +2,7 @@
 
 **Mihomo / Clash 核心能力平台** —— 无界面的代理核心管理服务，把订阅、配置、规则、代理、连接、日志、DNS、网络、TUN、系统代理、内核与 GEO 的全部管理能力收敛为一个统一接口平台；平台相关实现通过 SPI 隔离，Windows / Linux / fnOS / Android 等外壳（Clash-App）共用同一个核心。
 
-> 状态：**P1 Windows · W1 完成，W2 业务搬迁完成，W3 SPI 化进行中（W3a 平台 SPI 全接口 + 三平台实现已完成）**。`docs/00–05` 为设计基线；交付顺序见 `docs/05-实施计划与里程碑.md` §2。
+> 状态：**P1 Windows · W1 完成，W2 业务搬迁完成，W3 SPI 化进行中（W3a 平台 SPI 全接口、W3b legacy 网关能力驱动、W3c helper 角色收敛已完成）**。`docs/00–05` 为设计基线；交付顺序见 `docs/05-实施计划与里程碑.md` §2。
 >
 > **免责声明**：本项目是独立开源项目，与 Clash 原作者（Dreamacro）及 MetaCubeX 官方无关；上游致谢见文末。
 
@@ -27,7 +27,8 @@
 ## 当前进度（P1 Windows · W1 / W2 完成，W3 进行中）
 
 ```
-cmd/clash-core/                    入口：serve / version / doctor（serve 同时挂载 /api/v1 与旧 /api/*）
+cmd/clash-core/                    入口：serve --role=web|helper / version / doctor
+internal/helper/                   特权 helper 角色（W3c：白名单路由、Token 鉴权、配置/内核事务、SPI 调用）
 internal/api/                      /api/v1 路由（health、runtime）+ 契约测试 + Legacy 回退挂载
 internal/api/legacy/               旧 web 网关（W2b 迁入：31 文件，门面 Options/New/Handler/Start/Shutdown）
 internal/privileged/               特权 helper 客户端（W2b 随迁，W3 改为 SPI transport）
@@ -55,7 +56,15 @@ curl http://127.0.0.1:17890/api/v1/runtime
 curl http://127.0.0.1:17890/api/health        # 旧 /api/* 兼容别名（W2 期间保留）
 ```
 
-旧网关相关环境变量：`CORE_CONFIG_DIR` / `CORE_STATE_DIR`（数据目录，来自平台 SPI 亦可）、`CORE_PUBLIC_DIR`（静态资源）、`CORE_LOCAL_TRUSTED=0|1`（本机回环是否免登录，Windows 默认开启）、`CORE_AUTH_USER` / `APP_AUTH_PASSWORD`（远程访问口令）、`PRIV_SOCKET_PATH`（helper 本地 socket）。
+旧网关相关环境变量：`CORE_CONFIG_DIR` / `CORE_STATE_DIR`（数据目录，来自平台 SPI 亦可）、`CORE_PUBLIC_DIR`（静态资源）、`CORE_LOCAL_TRUSTED=0|1`（本机回环是否免登录，Windows 默认开启）、`CORE_AUTH_USER` / `APP_AUTH_PASSWORD`（远程访问口令）、`PRIV_SOCKET_PATH`（helper 本地 socket；Windows 亦可为 `host:port`）。
+
+Helper 角色（需特权：Unix root / Windows UAC 提升；开发调试可设 `CLASH_HELPER_ALLOW_NON_ROOT=1`）：
+
+```sh
+go run ./cmd/clash-core serve --role=helper            # Unix: RuntimeDir/clash-core-priv.sock；Windows: 127.0.0.1:17891
+CORE_HELPER_TOKEN=<token> go run ./cmd/clash-core serve --role=helper --listen 127.0.0.1:17891
+curl --unix-socket <socket> http://localhost/status -H 'Authorization: Bearer <token>'
+```
 
 接口契约：成功响应 `{ "data": ... }`；失败响应 `{ "error": { "code", "message", "retryable" } }`。详细阶段计划见 `docs/05-实施计划与里程碑.md`。
 

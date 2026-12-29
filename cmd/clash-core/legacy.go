@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 
 	"github.com/Muzi2333/clash-core/internal/api/legacy"
+	"github.com/Muzi2333/clash-core/internal/helper"
 	"github.com/Muzi2333/clash-core/internal/platform"
 	coreapi "github.com/Muzi2333/clash-core/pkg/api"
 )
@@ -52,7 +53,7 @@ func newLegacyGateway(adapter platform.Adapter, opt serveOptions) *legacy.Gatewa
 		AuthSecure:       os.Getenv("APP_AUTH_COOKIE_SECURE") == "1",
 		LocalTrusted:     trusted,
 		AccessiblePaths:  platform.EnvOr("CORE_ACCESSIBLE_PATHS", ""),
-		PrivilegedSocket: legacyPrivateSocket(paths),
+		PrivilegedSocket: legacyPrivateSocket(adapter),
 		ReleaseRepo:      platform.EnvOr("CORE_RELEASE_REPO", ""),
 		Capabilities:     capabilityMap(caps),
 	})
@@ -78,13 +79,12 @@ func capabilityMap(caps coreapi.Capabilities) map[string]bool {
 	}
 }
 
-// legacyPrivateSocket 返回特权 helper 的本地通信地址。
-// 目前沿用旧 PRIV_SOCKET_PATH（W3 改为 SPI transport 后移除）。
-func legacyPrivateSocket(paths platform.PathLayout) string {
-	if v := platform.EnvOr("PRIV_SOCKET_PATH", ""); v != "" {
-		return v
-	}
-	return filepath.Join(paths.RuntimeDir, "clash-core-priv.sock")
+// legacyPrivateSocket 返回特权 helper 的本地通信地址，与 helper 角色
+// 的默认监听地址共用同一套平台约定：Unix（fnOS / Linux / macOS）为
+// RuntimeDir 下的 Unix domain socket，Windows 为本机回环 TCP。
+// 显式 PRIV_SOCKET_PATH 由 helper.DefaultHelperAddress 统一处理。
+func legacyPrivateSocket(adapter platform.Adapter) string {
+	return helper.DefaultHelperAddress(adapter)
 }
 
 // legacyDeps 把网关包装为 api.Deps.Legacy；网关为 nil 时返回 nil。
