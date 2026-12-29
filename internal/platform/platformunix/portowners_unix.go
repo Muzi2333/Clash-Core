@@ -5,6 +5,7 @@ package platformunix
 
 import (
 	"context"
+	"encoding/hex"
 	"net"
 	"os"
 	"path/filepath"
