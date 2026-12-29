@@ -20,7 +20,8 @@ import (
 //     使旧鉴权判定认为「非 fnOS 原生 socket 入口」。
 //   - 桌面壳/本机回环默认受信：仅当平台为 windows（W1 起的 P1 目标）或显式
 //     设置 CORE_LOCAL_TRUSTED=1 时免登录；fnos/linux/docker 保持旧行为。
-//   - 静态资源目录：CORE_PUBLIC_DIR > PUBLIC_DIR > APP_DIR/public（旧 Clash-Win 布局）。
+//   - 静态资源目录：CORE_PUBLIC_DIR > PUBLIC_DIR > APP_DIR/public（旧 Clash-Win 布局）
+//     > Paths.AppDir/public（新壳布局）。
 func newLegacyGateway(adapter platform.Adapter, opt serveOptions) *legacy.Gateway {
 	paths := adapter.Paths()
 	platformID := string(adapter.ID())
@@ -31,6 +32,9 @@ func newLegacyGateway(adapter platform.Adapter, opt serveOptions) *legacy.Gatewa
 	}
 	if publicDir == "" {
 		publicDir = filepath.Join(platform.EnvOr("APP_DIR", ""), "public")
+	}
+	if publicDir == "public" || publicDir == "" {
+		publicDir = filepath.Join(paths.AppDir, "public")
 	}
 
 	trusted := platformID == string(platform.Windows)

@@ -5,6 +5,7 @@ package windows
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/Muzi2333/clash-core/internal/platform"
@@ -44,6 +45,38 @@ func TestProcessSignalAndList(t *testing.T) {
 		t.Fatalf("List 失败：%v", err)
 	}
 	t.Logf("发现内核进程数：%d", len(items))
+}
+
+func TestPathsLayoutDefaultsAndOverrides(t *testing.T) {
+	appData := t.TempDir()
+	local := t.TempDir()
+	t.Setenv("APPDATA", appData)
+	t.Setenv("LOCALAPPDATA", local)
+	for _, key := range []string{platform.EnvConfigDir, platform.EnvStateDir, platform.EnvRuntimeDir, platform.EnvAppDir} {
+		t.Setenv(key, "")
+	}
+	base := filepath.Join(appData, "Clash")
+	got := (&adapter{}).Paths()
+	if got.ConfigDir != filepath.Join(base, "etc") || got.StateDir != filepath.Join(base, "var") {
+		t.Fatalf("默认配置/状态目录不符：%+v", got)
+	}
+	if got.AppDir != base {
+		t.Fatalf("默认 AppDir 应为 %q，实际 %q", base, got.AppDir)
+	}
+	if got.RuntimeDir != filepath.Join(local, "Clash", "runtime") {
+		t.Fatalf("默认 RuntimeDir 不符：%q", got.RuntimeDir)
+	}
+
+	override := t.TempDir()
+	t.Setenv(platform.EnvConfigDir, filepath.Join(override, "config"))
+	t.Setenv(platform.EnvStateDir, filepath.Join(override, "state"))
+	t.Setenv(platform.EnvRuntimeDir, filepath.Join(override, "runtime"))
+	t.Setenv(platform.EnvAppDir, filepath.Join(override, "app"))
+	got = (&adapter{}).Paths()
+	if got.ConfigDir != filepath.Join(override, "config") || got.StateDir != filepath.Join(override, "state") ||
+		got.RuntimeDir != filepath.Join(override, "runtime") || got.AppDir != filepath.Join(override, "app") {
+		t.Fatalf("CORE_* 覆盖未生效：%+v", got)
+	}
 }
 
 func TestFsWritable(t *testing.T) {

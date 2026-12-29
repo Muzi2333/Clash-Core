@@ -6,8 +6,9 @@
 //   - ConfigDir  %APPDATA%\Clash\etc
 //   - StateDir   %APPDATA%\Clash\var
 //   - RuntimeDir %LOCALAPPDATA%\Clash\runtime
+//   - AppDir     %APPDATA%\Clash（bundled core 与 wintun.dll 的根）
 //
-// 均可通过 CORE_CONFIG_DIR / CORE_STATE_DIR / CORE_RUNTIME_DIR 覆盖。
+// 均可通过 CORE_CONFIG_DIR / CORE_STATE_DIR / CORE_RUNTIME_DIR / CORE_APP_DIR 覆盖。
 package windows
 
 import (
@@ -73,5 +74,6 @@ func (a *adapter) Paths() platform.PathLayout {
 		ConfigDir:  platform.EnvOr(platform.EnvConfigDir, filepath.Join(base, "etc")),
 		StateDir:   platform.EnvOr(platform.EnvStateDir, filepath.Join(base, "var")),
 		RuntimeDir: platform.EnvOr(platform.EnvRuntimeDir, filepath.Join(localAppData, "Clash", "runtime")),
+		AppDir:     platform.EnvOr(platform.EnvAppDir, base),
 	}
 }
