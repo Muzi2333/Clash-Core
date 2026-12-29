@@ -4,6 +4,7 @@
 //   - serve   启动服务（--role=web|helper；W1 仅实现 web）
 //   - version 输出构建版本信息（--json）
 //   - doctor  输出运行环境诊断报告（JSON）
+//   - migrate 从旧版数据目录迁移配置与状态（--dry-run 预览）
 package main
 
 import (
@@ -43,6 +44,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return cmdVersion(args[1:], stdout, stderr)
 	case "doctor":
 		return cmdDoctor(args[1:], stdout, stderr)
+	case "migrate":
+		return cmdMigrate(args[1:], stdout, stderr)
 	case "help", "--help", "-h":
 		usage(stdout)
 		return 0
@@ -60,6 +63,7 @@ func usage(w io.Writer) {
   serve     启动服务（--role=web|helper，--listen=127.0.0.1:17890）
   version   输出构建版本信息（--json）
   doctor    输出运行环境诊断报告（JSON）
+  migrate   从旧版数据目录迁移配置与状态（--from <旧目录> [--dry-run]）
   help      显示本帮助
 `)
 }
