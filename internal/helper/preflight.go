@@ -165,7 +165,7 @@ func (h *Server) preflight(ctx context.Context) (*preflightReport, error) {
 	} else if report.ExternalController != nil {
 		report.EffectiveMode = "external"
 	}
-	report.Options, report.Recommended, report.Summary = preflightDecision(report)
+	report.Options, report.Recommended, report.Summary = preflightDecision(report, h.isStandalone())
 	return report, nil
 }
 
@@ -438,7 +438,11 @@ func (h *Server) preflightEnvironment(raw string) map[string]any {
 	return env
 }
 
-func preflightDecision(report *preflightReport) ([]string, string, string) {
+// preflightDecision 生成可选策略与推荐项。
+//
+// standalone（Windows 桌面 / Linux / Docker）下 attach-external 会被后端以 409
+// 拒绝，因此不在选项里暴露，避免 UI 渲染出一个必然失败的按钮。
+func preflightDecision(report *preflightReport, standalone bool) ([]string, string, string) {
 	if len(report.Conflicts) == 0 {
 		return []string{"managed"}, "managed", "端口空闲，可启动托管内核"
 	}
@@ -448,10 +452,15 @@ func preflightDecision(report *preflightReport) ([]string, string, string) {
 			proxyOccupant = true
 		}
 	}
-	if proxyOccupant && report.ExternalController != nil {
+	if proxyOccupant && report.ExternalController != nil && !standalone {
 		return []string{"attach-external", "exit-and-start", "reassign", "replace"},
 			"attach-external",
 			fmt.Sprintf("检测到外部代理内核（%s），建议以只读方式连接；订阅与 TUN 以托管内核为准", report.ExternalController.Version)
+	}
+	if proxyOccupant && report.ExternalController != nil {
+		return []string{"managed", "exit-and-start", "reassign", "replace"},
+			"managed",
+			fmt.Sprintf("检测到外部代理内核（%s）占用端口，请先退出原程序；或直接重试启用托管内核", report.ExternalController.Version)
 	}
 	if proxyOccupant {
 		return []string{"exit-and-start", "reassign", "replace"},

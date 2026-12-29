@@ -89,9 +89,45 @@ func TestPreflightDecisionForExternalCore(t *testing.T) {
 		}},
 		ExternalController: &preflightProcess{PID: 1234, Kind: "previous-client", Controller: "http://127.0.0.1:9090"},
 	}
-	_, recommended, _ := preflightDecision(report)
-	if recommended != "attach-external" {
-		t.Fatalf("旧客户端占用时应推荐 attach-external，实际 %s", recommended)
+	// 独立部署（Windows 桌面 / Linux / Docker）不能 attach-external，
+	// 否则 UI 会渲染一个必然 409 的按钮。
+	options, recommended, _ := preflightDecision(report, true)
+	for _, option := range options {
+		if option == "attach-external" {
+			t.Fatalf("独立部署不应提供 attach-external，实际选项 %v", options)
+		}
+	}
+	if recommended != "managed" {
+		t.Fatalf("独立部署且已识别外部内核时应推荐 managed（先退出原程序后重试），实际 %s", recommended)
+	}
+	if !containsString(options, "managed") {
+		t.Fatalf("独立部署选项应含 managed，实际 %v", options)
+	}
+
+	// fnOS 原生应用保留只读连接外部内核。
+	options, recommended, _ = preflightDecision(report, false)
+	if recommended != "attach-external" || !containsString(options, "attach-external") {
+		t.Fatalf("非独立部署旧客户端占用时应推荐 attach-external，实际 %v / %s", options, recommended)
+	}
+}
+
+func containsString(items []string, target string) bool {
+	for _, item := range items {
+		if item == target {
+			return true
+		}
+	}
+	return false
+}
+
+// 独立部署对外部内核选择 external 时，helper 必须稳定返回 409，
+// 与 preflightDecision(standalone=true) 不提供该选项保持一致。
+func TestStandaloneExternalModeRejected(t *testing.T) {
+	h := newTestServer(t, platform.Windows, nil, nil)
+	if _, err := h.applyPreflightStrategy(context.Background(), map[string]any{"strategy": "attach-external"}); err == nil {
+		t.Fatal("独立部署 attach-external 应被拒绝")
+	} else if !strings.Contains(err.Error(), "独立部署") {
+		t.Fatalf("应返回独立部署说明，实际 %v", err)
 	}
 }
 
