@@ -24,10 +24,10 @@
 | [docs/04-命名与构建发布规范.md](docs/04-命名与构建发布规范.md) | 仓库形态（双仓 + 平台分目录）、命名/品牌层级、纯 CI 构建（本地零工具链）、Actions 骨架 |
 | [docs/05-实施计划与里程碑.md](docs/05-实施计划与里程碑.md) | 平台交付顺序与门控（Windows→Android→FnOS→Linux）、DoD 与测验清单、W1–W7 WBS、契约治理、风险回退 |
 
-## 当前进度（P1 Windows · W1 / W2 完成，W3 完成并验收）
+## 当前进度（P1 Windows · W1–W6 完成，W7 用户测验中）
 
 ```
-cmd/clash-core/                    入口：serve --role=web|helper / version / doctor
+cmd/clash-core/                    入口：serve --role=web|helper / version / doctor / migrate
 internal/helper/                   特权 helper 角色（W3c：白名单路由、Token 鉴权、配置/内核事务、SPI 调用）
 internal/api/                      /api/v1 路由（health、runtime）+ 契约测试 + Legacy 回退挂载
 internal/api/legacy/               旧 web 网关（W2b 迁入：31 文件，门面 Options/New/Handler/Start/Shutdown）
@@ -64,6 +64,13 @@ Helper 角色（需特权：Unix root / Windows UAC 提升；开发调试可设 
 go run ./cmd/clash-core serve --role=helper            # Unix: RuntimeDir/clash-core-priv.sock；Windows: 127.0.0.1:17891
 CORE_HELPER_TOKEN=<token> go run ./cmd/clash-core serve --role=helper --listen 127.0.0.1:17891
 curl --unix-socket <socket> http://localhost/status -H 'Authorization: Bearer <token>'
+```
+
+旧数据迁移（G8，从旧 Windows 壳 `%APPDATA%\com.clashmanager.desktop` 迁到 `%APPDATA%\Clash`）：
+
+```sh
+clash-core migrate --dry-run --json                     # 自动探测旧目录并输出清单
+clash-core migrate --from <旧目录> [--to <新根目录>]     # 执行迁移，冲突跳过并写 etc/migration-report.json
 ```
 
 接口契约：成功响应 `{ "data": ... }`；失败响应 `{ "error": { "code", "message", "retryable" } }`。详细阶段计划见 `docs/05-实施计划与里程碑.md`。
