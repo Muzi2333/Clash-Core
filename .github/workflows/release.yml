@@ -6,15 +6,50 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: '版本号（不含 v，如 0.1.0）'
+        description: '版本号（不含 v，如 0.1.0 或 0.1.0-dev.1）；留空则取当前 ref 或 VERSION 文件'
         required: false
 
 permissions:
   contents: write
 
 jobs:
-  build:
+  prepare:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      prerelease: ${{ steps.ver.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 解析发布版本
+        id: ver
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${{ github.event.inputs.version }}"
+          if [ -z "$VERSION" ] && [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            VERSION="${GITHUB_REF_NAME}"
+          fi
+          if [ -z "$VERSION" ] && [ -f VERSION ]; then
+            VERSION="$(tr -d '[:space:]' < VERSION)"
+          fi
+          VERSION="${VERSION#v}"
+          if [ -z "$VERSION" ]; then
+            echo "::error::无法解析发布版本（请传 workflow_dispatch 的 version 输入或打 v* tag）"
+            exit 1
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          case "$VERSION" in
+            *-*) echo "prerelease=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "prerelease=false" >> "$GITHUB_OUTPUT" ;;
+          esac
+          echo "release version=${VERSION}"
+
+  build:
+    needs: prepare
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
     strategy:
       fail-fast: false
       matrix:
@@ -35,7 +70,7 @@ jobs:
       - uses: actions/setup-go@v5
         if: steps.detect.outputs.present == 'true'
         with:
-          go-version: stable
+          go-version-file: go.mod
           cache: true
 
       - name: 交叉编译
@@ -43,13 +78,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="${{ github.event.inputs.version || github.ref_name }}"
-          VERSION="${VERSION#v}"
           OUT="clash-core-${VERSION}-${{ matrix.goos }}-${{ matrix.goarch }}"
           if [ "${{ matrix.goos }}" = "windows" ]; then OUT="${OUT}.exe"; fi
           mkdir -p dist
           CGO_ENABLED=0 GOOS=${{ matrix.goos }} GOARCH=${{ matrix.goarch }} \
-            go build -trimpath -ldflags "-s -w -X main.Version=${VERSION}" -o "dist/${OUT}" ./cmd/clash-core
+            go build -trimpath \
+            -ldflags "-s -w -X main.Version=${VERSION} -X main.Commit=${GITHUB_SHA}" \
+            -o "dist/${OUT}" ./cmd/clash-core
           (cd dist && sha256sum "${OUT}" > "${OUT}.sha256")
 
       - name: 上传构建产物
@@ -62,8 +97,10 @@ jobs:
           retention-days: 7
 
   release:
-    needs: build
+    needs: [prepare, build]
     runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
     steps:
       - name: 下载全部矩阵产物
         uses: actions/download-artifact@v4
@@ -74,13 +111,18 @@ jobs:
       - name: 汇总校验和
         shell: bash
         run: |
+          set -euo pipefail
           cd dist
+          ls -la
           if ls | grep -q .; then sha256sum * > SHA256SUMS.txt; fi
           cat SHA256SUMS.txt || true
 
       - name: 发布到 GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ env.VERSION }}
+          target_commitish: ${{ github.sha }}
+          prerelease: ${{ needs.prepare.outputs.prerelease }}
           files: dist/**
           generate_release_notes: true
           draft: false
