@@ -308,6 +308,9 @@ type Adapter interface {
 | ConfigDir | settings、profiles、config、rule-state、backups | Windows `%APPDATA%\Clash\etc`；Linux `~/.config/clash-core` 或 `/etc/clash-core`；fnOS `TRIM_PKGETC`；Android `filesDir/etc` |
 | StateDir | managed-core、mihomo.log、runtime 状态、临时下载 | Windows `%APPDATA%\Clash\var`；Linux `~/.local/share/clash-core` 或 `/var/lib/clash-core`；fnOS `TRIM_PKGVAR`；Android `filesDir/var` |
 | RuntimeDir | socket / pid / lock（可短命） | Linux `/run/clash-core`；Windows 用命名管道 + `%LOCALAPPDATA%\Clash\runtime`；Android 私有目录 |
+| AppDir | 应用资源根（bundled core、wintun.dll、静态 UI 回退） | Windows `%APPDATA%\Clash`（`CORE_APP_DIR` 可覆盖） |
+
+> 环境变量覆盖：`CORE_CONFIG_DIR` / `CORE_STATE_DIR` / `CORE_RUNTIME_DIR` / `CORE_APP_DIR`（优先级高于平台默认路径）。
 
 **迁移兼容**：Core 首次启动检测现有 `Clash-Manager`/`Clash-Win` 数据目录（`%APPDATA%\com.clashmanager.desktop`、`/var/apps/clash-for-fnos`），提供一次性「导入既有数据」命令 `clash-core migrate --from <dir>`，避免用户重配订阅。
 

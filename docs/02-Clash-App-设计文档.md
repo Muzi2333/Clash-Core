@@ -164,18 +164,22 @@ Clash-App/
 │   └── windows-app-manifest.xml  requireAdministrator
 ```
 
-- 环境变量（参考现有，改为通用命名）：
+- W5 A1 落地（`Clash-App/platforms/windows`）：单 sidecar `clash-core` 以两个角色启动，环境变量全部为 Core 实际读取的 `CORE_*`：
   ```
-  APP_PLATFORM=windows
-  CORE_WEB_ADDR=127.0.0.1:0          # 由 Core 自选端口或固定 17890
-  CORE_DATA_DIR=%APPDATA%\Clash
-  CORE_WEB_TOKEN=<随机>
-  CORE_HELPER_TOKEN=<随机>
-  CORE_RESOURCES_DIR=<bundle>/resources
+  # helper：clash-core serve --role=helper   （clash-core 默认 127.0.0.1:17891）
+  # web   ：clash-core serve --role=web --listen 127.0.0.1:17890
+  CORE_CONFIG_DIR=%APPDATA%\Clash\etc
+  CORE_STATE_DIR=%APPDATA%\Clash\var
+  CORE_APP_DIR=%APPDATA%\Clash            （bundled core / wintun.dll 根）
+  CORE_PUBLIC_DIR=<bundle>/resources/public  （静态 UI）
+  CORE_HELPER_TOKEN=<getrandom 32 字节 hex>   （helper 与 web 共用；托盘直连 helper 也带此 token）
   ```
-- 窗口：`1080×720` 默认、最小 `800×600`（已定）。
-- 安装包：NSIS；代码签名（Authenticode）与 updater 私钥/endpoint 待补。
-- 内核资产：`resources/core/mihomo-windows-amd64-v2-*.zip` + `wintun.dll`（已有）。
+  - 不再注入 `APP_PLATFORM` / `PUBLIC_DIR` / `LISTEN_ADDR` / `CLASH_HELPER_ALLOW_NON_ROOT`；`?platform=windows` 查询参数已随 W4 移除。
+  - 数据根目录对齐 Core 默认 `%APPDATA%\Clash`（旧 `%APPDATA%\com.clashmanager.desktop` 由 G8 迁移处理）。
+  - 外壳 manifest 仍为 `requireAdministrator`，helper 继承提升令牌；纯 `cargo build` 默认无安装包（W6 出 NSIS）。
+- 窗口：`1080×720` 默认、最小 `800×600`（已定）；标题/显示名 `Clash`。
+- 标识：identifier `Muzi2333.Clash`、二进制 `clash.exe`、协议 `clash://`（与 04 §2.3 一致）。
+- 内核资产：`platforms/windows/resources/core/bundled-core.json` + `mihomo-windows-amd64-v2-*.zip`（构建脚本复制或按校验下载，不入库）+ `wintun.dll`（入库）。
 
 ### 4.2 Linux（新）
 
