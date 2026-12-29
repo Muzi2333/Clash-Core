@@ -51,16 +51,22 @@ func (h *Server) tunDiagnostics() map[string]any {
 			"scope": "host", "supported": supported, "tunDevice": probe.Device,
 			"permission": permission, "reason": "", "message": "当前 Mihomo 具备 TUN 所需权限，可直接启用",
 		}
+		diagnostics := map[string]any{"capability": capability, "probe": probe, "platform": platformName, "os": platformName, "arch": hostArch(), "kernel": "", "repairable": false}
 		if !probe.Driver {
 			capability["reason"], capability["message"] = "wintun-driver-missing", "未检测到 Wintun 驱动，请确认安装包已随 Core 附带 wintun.dll 并以管理员身份运行"
 		} else if proc == nil {
 			capability["reason"], capability["message"] = "core-not-running", "当前未检测到运行中的 Mihomo Core"
+			if conflict := h.managedPortConflict(); conflict != nil {
+				capability["reason"] = "port-conflict"
+				capability["message"] = "托管内核启动端口被其他程序占用（可能是旧版客户端），请退出占用程序或点击「修改端口」后重试"
+				diagnostics["portConflict"] = conflict.Error()
+			}
 		} else if !elevated {
 			capability["reason"], capability["message"] = "admin-required", "TUN 需要管理员权限，请以管理员身份运行 Clash Manager"
 		} else if !permission {
 			capability["reason"], capability["message"] = "permission-denied", "当前 Mihomo 不是 Manager 托管进程，无法确认 TUN 权限"
 		}
-		return map[string]any{"capability": capability, "probe": probe, "platform": platformName, "os": platformName, "arch": hostArch(), "kernel": "", "repairable": false}
+		return diagnostics
 	}
 
 	capability := resolveTunCapability(proc, probe.Device, platformID, processElevated())

@@ -216,6 +216,21 @@ func (h *Server) ensureManagedConfig() error {
 	return atomicWrite(h.config.managedConfig, []byte(content), 0o640)
 }
 
+// isAddrInUse 识别各平台端口占用错误。Windows 的 WSAEADDRINUSE(10048)
+// 与 syscall.EADDRINUSE 并不等价，需按错误文本兜底，否则 Windows 上会误报为权限问题。
+func isAddrInUse(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, syscall.EADDRINUSE) {
+		return true
+	}
+	text := strings.ToLower(err.Error())
+	return strings.Contains(text, "only one usage of each socket address") ||
+		strings.Contains(text, "address already in use") ||
+		strings.Contains(text, "eaddrinuse")
+}
+
 // checkManagedPorts 预检托管配置声明的监听端口是否可用。
 func (h *Server) checkManagedPorts() error {
 	raw, err := os.ReadFile(h.config.managedConfig)
@@ -241,7 +256,7 @@ func (h *Server) checkManagedPorts() error {
 			}
 		}
 		if err != nil {
-			if errors.Is(err, syscall.EADDRINUSE) {
+			if isAddrInUse(err) {
 				return fmt.Errorf("托管 Core 端口占用：%s (%s %s): %w", label, network, address, err)
 			}
 			return fmt.Errorf("托管 Core 无法监听 %s (%s %s)，请检查监听地址或权限: %w", label, network, address, err)
@@ -311,6 +326,14 @@ func (h *Server) startManaged() (*processInfo, error) {
 		// 较旧进程不得删除替代者的 PID 文件。
 		if body, readErr := os.ReadFile(h.config.managedPID); readErr == nil && strings.TrimSpace(string(body)) == strconv.Itoa(cmd.Process.Pid) {
 			_ = os.Remove(h.config.managedPID)
+		}
+		// 托管内核在运行中退出时同步纠正 bootstrap 快照，避免 UI 继续显示"已运行"。
+		if snap := h.bootstrapSnapshot(); snap["state"] == "ready" && snap["pid"] == cmd.Process.Pid {
+			h.setBootstrap(map[string]any{
+				"state": "error", "mode": "managed", "progress": 0,
+				"message": "托管 Mihomo Core 已退出，请点击「重新检测并启用」",
+				"error":   fmt.Sprintf("托管内核进程 %d 已退出：%v", cmd.Process.Pid, err),
+			})
 		}
 		exited <- err
 	}()

@@ -1313,6 +1313,14 @@ func (g *gateway) coreStatus(ctx context.Context, latest bool) (map[string]any, 
 		current, _ = status["binaryVersion"].(string)
 	}
 	status["managerVersion"], status["currentVersion"], status["controllerVersion"] = coreVersion(), nullableString(current), controllerVersion
+	// 托管模式下若 Controller 有响应但托管内核未运行，说明连到了外部程序（如旧版客户端），
+	// 此时订阅/配置与 TUN 所属内核不一致，必须显式告知用户。
+	if mode, _ := status["mode"].(string); mode == "managed" {
+		if managedRunning, _ := status["managedRunning"].(bool); !managedRunning && controllerVersion != nil {
+			status["controllerMismatch"] = true
+			status["controllerMismatchMessage"] = "当前连接的 Controller 来自外部程序，不是本应用托管的内核；订阅配置与 TUN 以托管内核为准。请退出旧版客户端后点击「重新检测并启用」。"
+		}
+	}
 	if latest {
 		release, err := fetchRelease(ctx, "MetaCubeX/mihomo")
 		if err != nil {

@@ -146,16 +146,64 @@ func readVersion(binary string) string {
 	return versionPattern.FindString(string(out))
 }
 
+// managedPortConflict 检查托管内核声明的端口是否被其他程序占用。
+// 仅返回 EADDRINUSE 类冲突；配置读取失败或端口空闲时返回 nil。
+func (h *Server) managedPortConflict() error {
+	if h.readMode() == "external" {
+		return nil
+	}
+	err := h.checkManagedPorts()
+	if err == nil || !strings.Contains(err.Error(), "端口占用") {
+		return nil
+	}
+	return err
+}
+
+// reconcileBootstrap 让 bootstrap 快照与真实托管内核进程一致。
+// 托管内核在启动后异常退出（例如旧版客户端抢占 9090/7890）时，内存快照
+// 仍可能停留在 "ready"：UI 会一边显示"已运行"，一边显示"Core 已停止"。
+func (h *Server) reconcileBootstrap(managedProc *processInfo, mode string) map[string]any {
+	snapshot := h.bootstrapSnapshot()
+	if snapshot == nil {
+		snapshot = map[string]any{}
+	}
+	state, _ := snapshot["state"].(string)
+	if state != "ready" || mode == "external" || managedProc != nil {
+		return snapshot
+	}
+	message := "托管 Mihomo Core 已退出，请点击「重新检测并启用」"
+	detail := message
+	if conflict := h.managedPortConflict(); conflict != nil {
+		message = "托管内核无法运行：端口被其他程序占用，请退出旧版客户端或点击「修改端口」后重试"
+		detail = conflict.Error()
+	}
+	snapshot["state"] = "error"
+	snapshot["message"] = message
+	snapshot["error"] = detail
+	snapshot["progress"] = 0
+	delete(snapshot, "pid")
+	return snapshot
+}
+
 func (h *Server) systemStatus(ctx context.Context) (map[string]any, error) {
 	proc := h.primary()
+	managedProc := h.managedProcess()
 	mode := h.readMode()
 	elevated := false
 	if elevation := h.adapter.Elevation(); elevation.Elevated {
 		elevated = true
 	}
-	result := map[string]any{"privileged": elevated, "available": true, "mode": mode, "coreMode": mode, "bootstrap": h.bootstrapSnapshot(), "canRestartService": proc != nil && proc.Managed, "managedMixedPort": 7890}
+	bootstrap := h.reconcileBootstrap(managedProc, mode)
+	result := map[string]any{
+		"privileged": elevated, "available": true, "mode": mode, "coreMode": mode,
+		"bootstrap": bootstrap, "canRestartService": managedProc != nil, "managedMixedPort": 7890,
+		"running": proc != nil, "managedRunning": managedProc != nil,
+	}
 	if run, err := h.loadRunIntent(); err == nil {
 		result["coreRunIntent"] = run
+	}
+	if conflict := h.managedPortConflict(); conflict != nil {
+		result["portConflict"] = conflict.Error()
 	}
 	if proc != nil {
 		result["pid"], result["binaryPath"], result["configPath"], result["binaryVersion"] = proc.PID, proc.Exe, proc.ConfigPath, readVersion(proc.Exe)
