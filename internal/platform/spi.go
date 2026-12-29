@@ -54,6 +54,19 @@ type ProcessManager interface {
 	DetachAttr() *syscall.SysProcAttr
 }
 
+// PortOwner 描述监听某个本地地址的进程身份；由可选的 PortInspector 提供。
+type PortOwner struct {
+	PID  int    `json:"pid"`
+	Exe  string `json:"exe,omitempty"`
+	Name string `json:"name,omitempty"`
+}
+
+// PortInspector 是可选的平台能力：按 "tcp/127.0.0.1:9090" 形式的键返回监听者。
+// 未实现该能力的平台退化为「只知道端口被占、不知道占用者」，不影响核心功能。
+type PortInspector interface {
+	PortOwners(ctx context.Context) (map[string]PortOwner, error)
+}
+
 // ---------------------------------------------------------------------------
 // 文件系统访问（Fs）
 // ---------------------------------------------------------------------------

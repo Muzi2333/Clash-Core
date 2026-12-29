@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -368,3 +369,76 @@ func (proxyAdapter) Status() (platform.ProxyStatus, error) {
 
 // 供调试/后续扩展使用：把注册表 DWORD 转成字符串便于日志。
 func formatRegistryValue(v uint32) string { return strconv.FormatUint(uint64(v), 10) }
+
+// PortOwners 通过 netstat -ano 读取本机 TCP LISTENING / UDP 监听者，
+// 供启动预检识别端口占用进程。不需要额外依赖或提权。
+func (m *processManager) PortOwners(ctx context.Context) (map[string]platform.PortOwner, error) {
+	owners := map[string]platform.PortOwner{}
+	for _, proto := range []string{"TCP", "UDP"} {
+		cmd := exec.CommandContext(ctx, "netstat", "-ano", "-p", proto)
+		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+		output, err := cmd.Output()
+		if err != nil {
+			continue
+		}
+		network := strings.ToLower(proto)
+		for _, line := range strings.Split(string(output), "\n") {
+			fields := strings.Fields(line)
+			if len(fields) < 4 || !strings.EqualFold(fields[0], proto) {
+				continue
+			}
+			if network == "tcp" && len(fields) >= 5 && !strings.EqualFold(fields[3], "LISTENING") {
+				continue
+			}
+			pid, err := strconv.Atoi(fields[len(fields)-1])
+			if err != nil || pid <= 0 {
+				continue
+			}
+			local := fields[1]
+			host, port, err := netSplitHostPort(local)
+			if err != nil {
+				continue
+			}
+			owner := platform.PortOwner{PID: pid}
+			if path, err := m.ExecutablePath(pid); err == nil {
+				owner.Exe = path
+				owner.Name = filepath.Base(path)
+			}
+			for _, alias := range wildcardHosts(host) {
+				owners[network+"/"+netJoinHostPort(alias, port)] = owner
+			}
+		}
+	}
+	return owners, nil
+}
+
+func netSplitHostPort(address string) (string, string, error) {
+	if strings.HasPrefix(address, "[") {
+		end := strings.LastIndex(address, "]")
+		if end < 0 || end+1 >= len(address) || address[end+1] != ':' {
+			return "", "", errors.New("invalid address")
+		}
+		return address[1:end], address[end+2:], nil
+	}
+	idx := strings.LastIndex(address, ":")
+	if idx < 0 {
+		return "", "", errors.New("invalid address")
+	}
+	return address[:idx], address[idx+1:], nil
+}
+
+func netJoinHostPort(host, port string) string {
+	if strings.Contains(host, ":") {
+		return "[" + host + "]:" + port
+	}
+	return host + ":" + port
+}
+
+func wildcardHosts(host string) []string {
+	switch host {
+	case "0.0.0.0", "::", "*", "":
+		return []string{"0.0.0.0", "::", "127.0.0.1", "::1"}
+	default:
+		return []string{host}
+	}
+}

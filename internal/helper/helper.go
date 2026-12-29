@@ -149,6 +149,8 @@ func (h *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			result, err = h.coreLogStatus()
 		case "/status":
 			result, err = h.systemStatus(r.Context())
+		case "/preflight":
+			result, err = h.preflight(r.Context())
 		case "/bootstrap/status":
 			result = h.bootstrapSnapshot()
 		case "/config/proxy-group-order":
@@ -192,6 +194,8 @@ func (h *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	case "/bootstrap/retry":
 		result, err = h.ensureBootstrap(r.Context(), true, "")
+	case "/preflight/apply":
+		result, err = h.applyPreflightStrategy(r.Context(), body)
 	case "/bootstrap/cancel":
 		result, err = h.cancelCoreDownload()
 	case "/config/mode":

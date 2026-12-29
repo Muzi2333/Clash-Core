@@ -144,6 +144,10 @@ func (g *gateway) handleSystemAPI(w http.ResponseWriter, r *http.Request, reques
 		g.downloadGeoData(w, r)
 	case requestPath == "/api/system/status" && r.Method == http.MethodGet:
 		g.writeCoreStatus(w, r, false)
+	case requestPath == "/api/system/preflight" && r.Method == http.MethodGet:
+		g.writePreflight(w, r)
+	case requestPath == "/api/system/preflight/apply" && r.Method == http.MethodPost:
+		g.writePreflightApply(w, r)
 	case requestPath == "/api/system/authorized-paths" && r.Method == http.MethodGet:
 		writeJSON(w, 200, g.authorizedPathStatus())
 	case requestPath == "/api/system/proxy-environment" && r.Method == http.MethodGet:
@@ -1338,6 +1342,30 @@ func (g *gateway) coreStatus(ctx context.Context, latest bool) (map[string]any, 
 	}
 	return status, nil
 }
+func (g *gateway) writePreflight(w http.ResponseWriter, r *http.Request) {
+	result := map[string]any{}
+	if err := g.helperJSON(r.Context(), http.MethodGet, "/preflight", nil, &result, 10*time.Second); err != nil {
+		writeJSON(w, 502, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, 200, result)
+}
+
+func (g *gateway) writePreflightApply(w http.ResponseWriter, r *http.Request) {
+	payload := map[string]any{}
+	if !decodeJSONBody(w, r, &payload) {
+		return
+	}
+	result := map[string]any{}
+	if err := g.helperJSON(r.Context(), http.MethodPost, "/preflight/apply", payload, &result, 45*time.Second); err != nil {
+		writeJSON(w, 502, map[string]string{"error": err.Error()})
+		return
+	}
+	delete(result, "managedSecret")
+	delete(result, "detectedSecret")
+	writeJSON(w, 200, result)
+}
+
 func (g *gateway) writeCoreStatus(w http.ResponseWriter, r *http.Request, latest bool) {
 	result, err := g.coreStatus(r.Context(), latest)
 	if err != nil {

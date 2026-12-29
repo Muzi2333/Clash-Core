@@ -196,7 +196,8 @@ func (h *Server) systemStatus(ctx context.Context) (map[string]any, error) {
 	bootstrap := h.reconcileBootstrap(managedProc, mode)
 	result := map[string]any{
 		"privileged": elevated, "available": true, "mode": mode, "coreMode": mode,
-		"bootstrap": bootstrap, "canRestartService": managedProc != nil, "managedMixedPort": 7890,
+		"effectiveMode": h.effectiveMode(),
+		"bootstrap":     bootstrap, "canRestartService": managedProc != nil, "managedMixedPort": 7890,
 		"running": proc != nil, "managedRunning": managedProc != nil,
 	}
 	if run, err := h.loadRunIntent(); err == nil {
