@@ -11,7 +11,7 @@
 | 项目 | 职责 |
 |---|---|
 | **Clash-Core**（本仓库） | 无 UI 能力平台：业务内核 + 平台 SPI + 特权 Helper + `/api/v1` 接口 |
-| **Clash-App** | 多平台外壳：统一 UI、系统对接、打包发布（Windows / Linux / fnOS / Android / macOS / iOS） |
+| [**Clash-App**](https://github.com/Muzi2333/Clash-App) | 多平台外壳：统一 UI、系统对接、打包发布（Windows / Linux / fnOS / Android / macOS / iOS） |
 
 ## 设计文档
 
