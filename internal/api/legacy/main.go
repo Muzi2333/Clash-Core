@@ -64,46 +64,47 @@ type config struct {
 }
 
 type gateway struct {
-	appUpdateTokenOnce sync.Once
-	appUpdateToken     string
-	appUpdateTokenErr  error
-	appUpdateMu        sync.RWMutex
-	appUpdateCheckMu   sync.Mutex
-	appUpdateCache     map[string]any
-	loginLimiter       loginLimiter
-	config             config
-	coreUpdateMu       sync.Mutex
-	selectionMu        sync.Mutex
-	ruleProviderMu     sync.Mutex
-	configMu           sync.Mutex
-	networkMu          sync.Mutex
-	vergeRelease       vergeReleaseCache
-	profileMu          sync.Mutex
-	ruleImportPreviews map[string]*ruleImportPreview
-	jobMu              sync.Mutex
-	localScanMu        sync.Mutex
-	delayMu            sync.RWMutex
-	delayGeneration    atomic.Uint64
-	networkOperationMu sync.RWMutex
-	coreOperation      networkSaveStatus
-	networkOperation   networkSaveStatus
-	tunOperationMu     sync.RWMutex
-	tunStateEventsMu   sync.Mutex
-	tunStateListeners  map[chan struct{}]struct{}
-	profileJobs        map[string]*profileJob
-	profileJobWatchers map[string]map[chan profileJob]struct{}
-	activeJobs         map[string]string
-	localScans         map[string]localCandidate
-	delayJob           *delayBatchJob
-	delayResults       map[string]delayBatchResult
-	delayWatchers      map[chan delayBatchStatus]struct{}
-	logSettingsMu      sync.Mutex
-	logs               *mihomolog.Manager
-	settings           *appsettings.Store
-	trafficTotals      *trafficTotalsTracker
-	trafficHistory     *trafficHistoryTracker
-	rulesSnapshot      *rulesSnapshotStore
-	tunOperation       tunOperationStatus
+	defaultSubscription defaultSubscriptionStore
+	appUpdateTokenOnce  sync.Once
+	appUpdateToken      string
+	appUpdateTokenErr   error
+	appUpdateMu         sync.RWMutex
+	appUpdateCheckMu    sync.Mutex
+	appUpdateCache      map[string]any
+	loginLimiter        loginLimiter
+	config              config
+	coreUpdateMu        sync.Mutex
+	selectionMu         sync.Mutex
+	ruleProviderMu      sync.Mutex
+	configMu            sync.Mutex
+	networkMu           sync.Mutex
+	vergeRelease        vergeReleaseCache
+	profileMu           sync.Mutex
+	ruleImportPreviews  map[string]*ruleImportPreview
+	jobMu               sync.Mutex
+	localScanMu         sync.Mutex
+	delayMu             sync.RWMutex
+	delayGeneration     atomic.Uint64
+	networkOperationMu  sync.RWMutex
+	coreOperation       networkSaveStatus
+	networkOperation    networkSaveStatus
+	tunOperationMu      sync.RWMutex
+	tunStateEventsMu    sync.Mutex
+	tunStateListeners   map[chan struct{}]struct{}
+	profileJobs         map[string]*profileJob
+	profileJobWatchers  map[string]map[chan profileJob]struct{}
+	activeJobs          map[string]string
+	localScans          map[string]localCandidate
+	delayJob            *delayBatchJob
+	delayResults        map[string]delayBatchResult
+	delayWatchers       map[chan delayBatchStatus]struct{}
+	logSettingsMu       sync.Mutex
+	logs                *mihomolog.Manager
+	settings            *appsettings.Store
+	trafficTotals       *trafficTotalsTracker
+	trafficHistory      *trafficHistoryTracker
+	rulesSnapshot       *rulesSnapshotStore
+	tunOperation        tunOperationStatus
 }
 
 func env(name, fallback string) string {

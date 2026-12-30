@@ -32,6 +32,9 @@ type profile struct {
 	Name              string         `json:"name"`
 	URL               string         `json:"url"`
 	Type              string         `json:"type,omitempty"`
+	Managed           bool           `json:"managed,omitempty"`
+	Default           bool           `json:"default,omitempty"`
+	Disabled          bool           `json:"disabled,omitempty"`
 	UserAgent         string         `json:"userAgent,omitempty"`
 	SourcePath        string         `json:"sourcePath,omitempty"`
 	AutoUpdate        bool           `json:"autoUpdate"`
@@ -114,6 +117,9 @@ func (g *gateway) readProfiles() (profileState, error) {
 	}
 	for _, item := range state.Items {
 		if item != nil {
+			if item.ID == "clash-default-subscription" {
+				item.Managed, item.Default = true, true
+			}
 			item.UserAgent = subscriptionOverride(item.UserAgent)
 		}
 	}
@@ -146,7 +152,7 @@ func (g *gateway) publicProfile(item *profile, current *string) map[string]any {
 	}
 	isCurrent := current != nil && *current == item.ID
 	return map[string]any{
-		"id": item.ID, "name": item.Name, "url": item.URL, "type": typeName,
+		"id": item.ID, "name": item.Name, "url": item.URL, "type": typeName, "managed": item.Managed, "default": item.Default, "enabled": !item.Disabled,
 		"sourcePath": nullableString(item.SourcePath), "autoUpdate": item.AutoUpdate,
 		"autoApply": item.AutoApply, "intervalMinutes": item.IntervalMinutes,
 		"updatedAt": nullableValue(item.UpdatedAt), "lastError": nullableValue(item.LastError),
@@ -184,6 +190,10 @@ func findProfile(state *profileState, id string) *profile {
 }
 
 func (g *gateway) handleProfilesAPI(w http.ResponseWriter, r *http.Request, requestPath string) bool {
+	if requestPath == "/api/profiles/default-subscription" && r.Method == http.MethodGet {
+		writeJSON(w, http.StatusOK, g.resolveDefaultSubscription(r.Context()))
+		return true
+	}
 	if requestPath == "/api/profiles/default-user-agent" && r.Method == http.MethodGet {
 		writeJSON(w, 200, map[string]string{"userAgent": g.vergeRelease.resolve(r.Context())})
 		return true
@@ -198,6 +208,41 @@ func (g *gateway) handleProfilesAPI(w http.ResponseWriter, r *http.Request, requ
 		if err != nil {
 			writeJSON(w, 500, map[string]string{"error": err.Error()})
 			return true
+		}
+		defaultConfig := g.resolveDefaultSubscription(r.Context())
+		managed := false
+		for _, item := range state.Items {
+			if item.Default {
+				managed = true
+				break
+			}
+		}
+		if !managed {
+			item := &profile{ID: "clash-default-subscription", Name: defaultConfig.Name, URL: defaultConfig.URL, Type: "remote", Managed: true, Default: true, AutoUpdate: true, IntervalMinutes: 360}
+			state.Items = append(state.Items, item)
+			if err := g.writeProfiles(state); err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return true
+			}
+		}
+		profilesChanged := false
+		for _, item := range state.Items {
+			if item.Default {
+				if item.URL != defaultConfig.URL {
+					item.ETag, item.LastModified, item.ContentSHA256 = "", "", ""
+					profilesChanged = true
+				}
+				if item.Name != defaultConfig.Name || item.URL != defaultConfig.URL {
+					item.Name, item.URL = defaultConfig.Name, defaultConfig.URL
+					profilesChanged = true
+				}
+			}
+		}
+		if profilesChanged {
+			if err := g.writeProfiles(state); err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return true
+			}
 		}
 		items := make([]map[string]any, 0, len(state.Items))
 		for _, item := range state.Items {
@@ -380,18 +425,39 @@ func (g *gateway) handleProfilesAPI(w http.ResponseWriter, r *http.Request, requ
 		if !decodeJSONBody(w, r, &patch) {
 			return true
 		}
-		if value, ok := patch["name"].(string); ok {
-			item.Name = value
-		}
-		if value, ok := patch["url"].(string); ok {
-			if _, err := validateProfileURL(value); err != nil && item.Type != "local" {
-				writeJSON(w, 400, map[string]string{"error": err.Error()})
+		if item.Managed || item.Default {
+			if value, ok := patch["enabled"].(bool); ok {
+				item.Disabled = !value
+			} else {
+				writeJSON(w, http.StatusForbidden, map[string]string{"error": "默认订阅仅支持启用或停止"})
 				return true
 			}
-			if item.URL != value {
-				item.ETag, item.LastModified, item.ContentSHA256 = "", "", ""
+		} else {
+			if value, ok := patch["name"].(string); ok {
+				item.Name = value
 			}
-			item.URL = value
+			if value, ok := patch["url"].(string); ok {
+				if _, err := validateProfileURL(value); err != nil && item.Type != "local" {
+					writeJSON(w, 400, map[string]string{"error": err.Error()})
+					return true
+				}
+				if item.URL != value {
+					item.ETag, item.LastModified, item.ContentSHA256 = "", "", ""
+				}
+				item.URL = value
+			}
+		}
+		if item.Managed || item.Default {
+			if len(patch) != 1 {
+				writeJSON(w, http.StatusForbidden, map[string]string{"error": "默认订阅仅支持启用或停止"})
+				return true
+			}
+			if err := g.writeProfiles(state); err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return true
+			}
+			writeJSON(w, http.StatusOK, g.publicProfile(item, state.Current))
+			return true
 		}
 		if raw, present := patch["userAgent"]; present {
 			value, ok := raw.(string)
@@ -425,6 +491,10 @@ func (g *gateway) handleProfilesAPI(w http.ResponseWriter, r *http.Request, requ
 		return true
 	}
 	if r.Method == http.MethodDelete {
+		if item.Managed || item.Default {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "默认订阅不能删除"})
+			return true
+		}
 		g.networkMu.Lock()
 		defer g.networkMu.Unlock()
 		// Bind legacy preferences before changing the current profile catalog.
@@ -1090,7 +1160,7 @@ func (g *gateway) profileSchedulerTick(ctx context.Context) {
 	}
 	now := time.Now().UnixMilli()
 	for _, item := range state.Items {
-		if !item.AutoUpdate || (item.Type != "" && item.Type != "remote") {
+		if item.Disabled || !item.AutoUpdate || (item.Type != "" && item.Type != "remote") {
 			continue
 		}
 		interval := item.IntervalMinutes
