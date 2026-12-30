@@ -29,6 +29,10 @@ type SequenceExtension struct {
 	Prepend         []any    `yaml:"prepend"`
 	Append          []any    `yaml:"append"`
 	Delete          []string `yaml:"delete"`
+	// Include / Exclude 仅用于 proxies 增强：按关键词筛选节点（订阅更新后自动重算）。
+	// Include 非空时只保留命中项，再从中扣除 Exclude；Delete 为精确名单，与 Exclude 同级合并。
+	Include []string `yaml:"include,omitempty"`
+	Exclude []string `yaml:"exclude,omitempty"`
 }
 
 func DefaultExtension(kind string) string {
@@ -71,6 +75,14 @@ func ValidateExtension(kind, content string) error {
 	}
 	if extension.FindProcessMode != "" && (kind != "rules" || (extension.FindProcessMode != "always" && extension.FindProcessMode != "strict" && extension.FindProcessMode != "off")) {
 		return errors.New("find-process-mode 仅支持规则增强中的 always、strict 或 off")
+	}
+	if (len(extension.Include) > 0 || len(extension.Exclude) > 0) && kind != "proxies" {
+		return errors.New("include / exclude 仅支持节点增强（proxies）")
+	}
+	for _, keyword := range append(append([]string{}, extension.Include...), extension.Exclude...) {
+		if strings.TrimSpace(keyword) == "" {
+			return errors.New("include / exclude 不能包含空关键词")
+		}
 	}
 	return nil
 }
@@ -143,6 +155,11 @@ func applySequenceExtensions(config map[string]any, extensions map[string]string
 		}
 		applySequence(config, item.field, extension)
 		if item.kind == "proxies" {
+			removed, err := applyProxyKeywordFilter(config, extension)
+			if err != nil {
+				return err
+			}
+			pruneProxyGroupMembers(config, removed)
 			updateProxyGroupReferences(config, extension)
 		}
 	}
