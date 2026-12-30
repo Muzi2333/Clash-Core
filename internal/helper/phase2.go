@@ -419,7 +419,8 @@ func (h *Server) reconcileOnce() {
 	mode := h.readMode()
 	snapshot := h.reconcileBootstrap(proc, mode)
 	state, _ := snapshot["state"].(string)
-	if state != "" {
+	// 仅当状态真实变化时才写回，避免定时器每 5 秒重写同一份快照。
+	if state != "" && !bootstrapSnapshotsEqual(h.bootstrapSnapshot(), snapshot) {
 		h.setBootstrap(snapshot)
 	}
 	h.lastReconcileMu.Lock()
@@ -539,4 +540,17 @@ func (h *Server) savePreflightPreferencesFromBody(body map[string]any) (map[stri
 		return nil, err
 	}
 	return h.preflightPreferencesView(), nil
+}
+
+func bootstrapSnapshotsEqual(a, b map[string]any) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for key, value := range a {
+		other, ok := b[key]
+		if !ok || fmt.Sprint(value) != fmt.Sprint(other) {
+			return false
+		}
+	}
+	return true
 }
