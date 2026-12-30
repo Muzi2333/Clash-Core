@@ -233,7 +233,12 @@ func isAddrInUse(err error) bool {
 
 // checkManagedPorts 预检托管配置声明的监听端口是否可用。
 func (h *Server) checkManagedPorts() error {
-	raw, err := os.ReadFile(h.config.managedConfig)
+	return h.checkManagedPortsFor(h.config.managedConfig)
+}
+
+// checkManagedPortsFor 按指定配置文件路径检测端口（临时端口模式下传临时配置）。
+func (h *Server) checkManagedPortsFor(configPath string) error {
+	raw, err := os.ReadFile(configPath)
 	if err != nil {
 		return err
 	}
@@ -304,13 +309,17 @@ func (h *Server) startManaged() (*processInfo, error) {
 	if _, err := os.Stat(h.config.managedCore); err != nil {
 		return nil, err
 	}
-	if err := h.checkManagedPorts(); err != nil {
+	configPath, err := h.effectiveManagedConfig()
+	if err != nil {
+		return nil, err
+	}
+	if err := h.checkManagedPortsFor(configPath); err != nil {
 		return nil, err
 	}
 	if err := h.refreshLogPolicy(); err != nil {
 		log.Printf("Core log policy could not be applied: %v", err)
 	}
-	cmd := exec.Command(h.config.managedCore, "-d", h.config.managedConfigDir, "-f", h.config.managedConfig)
+	cmd := exec.Command(h.config.managedCore, "-d", h.config.managedConfigDir, "-f", configPath)
 	cmd.Stdout, cmd.Stderr = h.coreLogs, h.coreLogs
 	if h.process != nil {
 		cmd.SysProcAttr = h.process.DetachAttr()
@@ -337,7 +346,7 @@ func (h *Server) startManaged() (*processInfo, error) {
 		}
 		exited <- err
 	}()
-	raw, _ := os.ReadFile(h.config.managedConfig)
+	raw, _ := os.ReadFile(configPath)
 	controller, secret, _ := parseController(string(raw))
 	host, port, splitErr := net.SplitHostPort(controller)
 	if splitErr == nil && (host == "" || host == "0.0.0.0" || host == "::") {
@@ -370,7 +379,7 @@ func (h *Server) startManaged() (*processInfo, error) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	return &processInfo{PID: cmd.Process.Pid, Exe: h.config.managedCore, ConfigPath: h.config.managedConfig, ConfigDir: h.config.managedConfigDir, Managed: true}, nil
+	return &processInfo{PID: cmd.Process.Pid, Exe: h.config.managedCore, ConfigPath: configPath, ConfigDir: h.config.managedConfigDir, Managed: true}, nil
 }
 
 func (h *Server) processRunning(pid int) bool {
@@ -403,6 +412,8 @@ func (h *Server) StopManaged() {
 }
 
 func (h *Server) stopManagedLocked() {
+	// 停止托管内核时撤销临时端口覆盖（重启后回到原端口）。
+	h.clearTempPorts()
 	// 绝不通过过期 PID 文件误杀无关进程：只终止 ExecutablePath 与托管路径一致的进程。
 	if proc := h.managedProcess(); proc != nil {
 		h.terminateManagedPID(proc.PID, 3*time.Second)

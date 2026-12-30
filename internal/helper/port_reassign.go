@@ -22,11 +22,11 @@ func (h *Server) applyPreflightStrategy(ctx context.Context, body map[string]any
 		return h.ensureBootstrap(ctx, true, "external")
 	case "reassign":
 		if boolField(body, "temporary") {
-			return nil, fail(409, "临时端口将在下一阶段开放；当前可使用永久改端口，并随时恢复默认")
+			return h.reassignTemporaryPorts(ctx)
 		}
 		return h.reassignConflictingPorts(ctx)
 	case "replace":
-		return nil, fail(409, "强制顶替其他客户端内核将在下一阶段开放；请先从原程序退出，或选择连接现有内核 / 自动换端口")
+		return h.replaceConflictingProcesses(ctx, boolField(body, "confirm"))
 	default:
 		return nil, fail(400, "不支持的预检策略")
 	}

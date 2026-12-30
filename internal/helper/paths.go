@@ -25,24 +25,27 @@ const maxBody = 12 << 20
 const nonRootEnv = "CLASH_HELPER_ALLOW_NON_ROOT"
 
 type helperConfig struct {
-	configDir         string
-	stateDir          string
-	appDir            string
-	managedCoreDir    string
-	managedCore       string
-	managedPID        string
-	managedLog        string
-	managedConfigDir  string
-	managedConfig     string
-	coreModeFile      string
-	bootstrapMetaFile string
-	stageDir          string
-	backupDir         string
-	proxySettingsFile string
-	iconSettingsFile  string
-	runStateFile      string
-	userSettingsFile  string
-	upgradeMarker     string
+	configDir          string
+	stateDir           string
+	appDir             string
+	managedCoreDir     string
+	managedCore        string
+	managedPID         string
+	managedLog         string
+	managedConfigDir   string
+	managedConfig      string
+	coreModeFile       string
+	bootstrapMetaFile  string
+	stageDir           string
+	backupDir          string
+	proxySettingsFile  string
+	iconSettingsFile   string
+	runStateFile       string
+	userSettingsFile   string
+	upgradeMarker      string
+	preflightPrefsFile string
+	auditDir           string
+	tempPortsFile      string
 }
 
 // loadConfig 依据平台路径布局计算 helper 使用的全部文件位置。
@@ -69,24 +72,27 @@ func loadConfig(adapter platform.Adapter) helperConfig {
 		}
 	}
 	return helperConfig{
-		configDir:         configDir,
-		stateDir:          stateDir,
-		appDir:            paths.AppDir,
-		managedCoreDir:    managedCoreDir,
-		managedCore:       filepath.Join(managedCoreDir, coreName),
-		managedPID:        filepath.Join(managedCoreDir, "mihomo.pid"),
-		managedLog:        filepath.Join(managedCoreDir, "mihomo.log"),
-		managedConfigDir:  configDir,
-		managedConfig:     filepath.Join(configDir, "config.yaml"),
-		coreModeFile:      filepath.Join(configDir, "core-mode.json"),
-		bootstrapMetaFile: filepath.Join(configDir, "managed-core-meta.json"),
-		stageDir:          filepath.Join(stateDir, "core-stage"),
-		backupDir:         filepath.Join(configDir, "system-backups"),
-		proxySettingsFile: filepath.Join(configDir, "proxy-environment.json"),
-		iconSettingsFile:  filepath.Join(configDir, "app-icon.json"),
-		runStateFile:      filepath.Join(configDir, "core-run-state.json"),
-		userSettingsFile:  filepath.Join(configDir, "core-user-settings.json"),
-		upgradeMarker:     filepath.Join(stateDir, "bundled-core-upgrade.pending"),
+		configDir:          configDir,
+		stateDir:           stateDir,
+		appDir:             paths.AppDir,
+		managedCoreDir:     managedCoreDir,
+		managedCore:        filepath.Join(managedCoreDir, coreName),
+		managedPID:         filepath.Join(managedCoreDir, "mihomo.pid"),
+		managedLog:         filepath.Join(managedCoreDir, "mihomo.log"),
+		managedConfigDir:   configDir,
+		managedConfig:      filepath.Join(configDir, "config.yaml"),
+		coreModeFile:       filepath.Join(configDir, "core-mode.json"),
+		bootstrapMetaFile:  filepath.Join(configDir, "managed-core-meta.json"),
+		stageDir:           filepath.Join(stateDir, "core-stage"),
+		backupDir:          filepath.Join(configDir, "system-backups"),
+		proxySettingsFile:  filepath.Join(configDir, "proxy-environment.json"),
+		iconSettingsFile:   filepath.Join(configDir, "app-icon.json"),
+		runStateFile:       filepath.Join(configDir, "core-run-state.json"),
+		userSettingsFile:   filepath.Join(configDir, "core-user-settings.json"),
+		upgradeMarker:      filepath.Join(stateDir, "bundled-core-upgrade.pending"),
+		preflightPrefsFile: filepath.Join(configDir, "preflight-preferences.json"),
+		auditDir:           filepath.Join(stateDir, "audit"),
+		tempPortsFile:      filepath.Join(stateDir, "temp-ports.json"),
 	}
 }
 

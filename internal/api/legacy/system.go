@@ -148,6 +148,31 @@ func (g *gateway) handleSystemAPI(w http.ResponseWriter, r *http.Request, reques
 		g.writePreflight(w, r)
 	case requestPath == "/api/system/preflight/apply" && r.Method == http.MethodPost:
 		g.writePreflightApply(w, r)
+	case requestPath == "/api/system/preflight/preferences" && r.Method == http.MethodGet:
+		result := map[string]any{}
+		if err := g.helperJSON(r.Context(), http.MethodGet, "/preflight/preferences", nil, &result, 5*time.Second); err != nil {
+			writeJSON(w, 502, map[string]string{"error": err.Error()})
+			return true
+		}
+		writeJSON(w, 200, result)
+	case requestPath == "/api/system/preflight/preferences" && r.Method == http.MethodPost:
+		var payload map[string]any
+		if !decodeJSONBody(w, r, &payload) {
+			return true
+		}
+		result := map[string]any{}
+		if err := g.helperJSON(r.Context(), http.MethodPost, "/preflight/preferences", payload, &result, 10*time.Second); err != nil {
+			writeJSON(w, 502, map[string]string{"error": err.Error()})
+			return true
+		}
+		writeJSON(w, 200, result)
+	case requestPath == "/api/system/reconcile" && r.Method == http.MethodGet:
+		result := map[string]any{}
+		if err := g.helperJSON(r.Context(), http.MethodGet, "/reconcile", nil, &result, 5*time.Second); err != nil {
+			writeJSON(w, 502, map[string]string{"error": err.Error()})
+			return true
+		}
+		writeJSON(w, 200, result)
 	case requestPath == "/api/system/authorized-paths" && r.Method == http.MethodGet:
 		writeJSON(w, 200, g.authorizedPathStatus())
 	case requestPath == "/api/system/proxy-environment" && r.Method == http.MethodGet:
@@ -1357,7 +1382,7 @@ func (g *gateway) writePreflightApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result := map[string]any{}
-	if err := g.helperJSON(r.Context(), http.MethodPost, "/preflight/apply", payload, &result, 45*time.Second); err != nil {
+	if err := g.helperJSON(r.Context(), http.MethodPost, "/preflight/apply", payload, &result, 120*time.Second); err != nil {
 		writeJSON(w, 502, map[string]string{"error": err.Error()})
 		return
 	}

@@ -64,6 +64,13 @@ type Server struct {
 	managed            *os.Process
 	bootstrap          map[string]any
 	coreDownloadCancel func()
+	// 阶段二：临时端口覆盖（不写回 managedConfig）、决策记忆、reconcile 定时器
+	tempPorts       map[string]int
+	tempPortsMu     sync.RWMutex
+	reconcileStop   chan struct{}
+	reconcileMu     sync.Mutex
+	lastReconcile   map[string]any
+	lastReconcileMu sync.RWMutex
 }
 
 // New 创建 helper 服务并初始化日志存储与数据目录。
@@ -98,6 +105,8 @@ func New(adapter platform.Adapter, opts Options) (*Server, error) {
 		coreTx:       map[string]*transaction{},
 		bootstrap:    bootstrap,
 	}
+	// 阶段二：启动轻量 reconcile（5s），在请求之外自动收敛托管内核状态。
+	h.startReconcile(5 * time.Second)
 	return h, nil
 }
 
@@ -151,6 +160,10 @@ func (h *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			result, err = h.systemStatus(r.Context())
 		case "/preflight":
 			result, err = h.preflight(r.Context())
+		case "/preflight/preferences":
+			result = h.preflightPreferencesView()
+		case "/reconcile":
+			result = h.lastReconcileInfo()
 		case "/bootstrap/status":
 			result = h.bootstrapSnapshot()
 		case "/config/proxy-group-order":
@@ -196,6 +209,8 @@ func (h *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		result, err = h.ensureBootstrap(r.Context(), true, "")
 	case "/preflight/apply":
 		result, err = h.applyPreflightStrategy(r.Context(), body)
+	case "/preflight/preferences":
+		result, err = h.savePreflightPreferencesFromBody(body)
 	case "/bootstrap/cancel":
 		result, err = h.cancelCoreDownload()
 	case "/config/mode":
@@ -369,4 +384,9 @@ func nullableInt(value int) any {
 		return nil
 	}
 	return value
+}
+
+// Close 停止后台 reconcile 定时器（进程退出或测试清理时调用）。
+func (h *Server) Close() {
+	h.stopReconcile()
 }
