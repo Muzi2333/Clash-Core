@@ -218,7 +218,7 @@ func (g *gateway) handleProfilesAPI(w http.ResponseWriter, r *http.Request, requ
 			}
 		}
 		if !managed {
-			item := &profile{ID: "clash-default-subscription", Name: defaultConfig.Name, URL: defaultConfig.URL, Type: "remote", Managed: true, Default: true, AutoUpdate: true, IntervalMinutes: 360}
+			item := &profile{ID: defaultProfileID, Name: defaultConfig.Name, URL: defaultConfig.URL, Type: "remote", Managed: true, Default: true, AutoUpdate: true, IntervalMinutes: 360}
 			state.Items = append(state.Items, item)
 			if err := g.writeProfiles(state); err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -244,6 +244,7 @@ func (g *gateway) handleProfilesAPI(w http.ResponseWriter, r *http.Request, requ
 				return true
 			}
 		}
+		g.syncDefaultProfileKeywords(defaultConfig)
 		items := make([]map[string]any, 0, len(state.Items))
 		for _, item := range state.Items {
 			items = append(items, g.publicProfile(item, state.Current))
@@ -377,6 +378,11 @@ func (g *gateway) handleProfilesAPI(w http.ResponseWriter, r *http.Request, requ
 		if err != nil {
 			g.profileMu.Unlock()
 			writeJSON(w, 404, map[string]string{"error": "配置不存在"})
+			return true
+		}
+		if (item.Managed || item.Default) && item.Disabled {
+			g.profileMu.Unlock()
+			writeJSON(w, http.StatusConflict, map[string]string{"error": "默认订阅已停用，请先启用"})
 			return true
 		}
 		if operation == "update-activate" && (state.Current == nil || *state.Current != item.ID) {

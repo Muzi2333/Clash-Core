@@ -12,10 +12,14 @@ import (
 func newDefaultSubscriptionTestGateway(t *testing.T) *gateway {
 	t.Helper()
 	root := t.TempDir()
-	return newGateway(config{
-		profilesFile: filepath.Join(root, "profiles.json"),
-		profileDir:   filepath.Join(root, "profiles"),
+	g := newGateway(config{
+		profilesFile:                 filepath.Join(root, "profiles.json"),
+		profileDir:                   filepath.Join(root, "profiles"),
+		defaultSubscriptionCacheFile: filepath.Join(root, "default-subscription.cache.json"),
+		defaultSubscriptionURL:       "http://127.0.0.1:1/unreachable",
 	})
+	t.Cleanup(func() { waitDefaultSubscriptionRefresh(t, g) })
+	return g
 }
 
 func doDefaultSubscriptionRequest(g *gateway, method, path, body string) *httptest.ResponseRecorder {
@@ -61,5 +65,32 @@ func TestDefaultSubscriptionIsCreatedAndCannotBeModifiedOrDeleted(t *testing.T) 
 	}
 	if len(payload.Items) != 1 || payload.Items[0]["enabled"] != false {
 		t.Fatalf("disabled item = %#v", payload.Items)
+	}
+	if got := doDefaultSubscriptionRequest(g, http.MethodPost, "/api/profiles/"+id+"/update", ""); got.Code != http.StatusConflict {
+		t.Fatalf("disabled default update status=%d body=%s", got.Code, got.Body.String())
+	}
+	if got := doDefaultSubscriptionRequest(g, http.MethodPost, "/api/profiles/"+id+"/activate", ""); got.Code != http.StatusConflict {
+		t.Fatalf("disabled default activate status=%d body=%s", got.Code, got.Body.String())
+	}
+}
+
+func TestDefaultSubscriptionKeywordsReachSequenceEditor(t *testing.T) {
+	g := newDefaultSubscriptionTestGateway(t)
+	if got := doDefaultSubscriptionRequest(g, http.MethodGet, "/api/profiles", ""); got.Code != http.StatusOK {
+		t.Fatalf("GET profiles status=%d body=%s", got.Code, got.Body.String())
+	}
+	got := doDefaultSubscriptionRequest(g, http.MethodGet, "/api/profiles/"+defaultProfileID+"/extensions/proxies/editor", "")
+	if got.Code != http.StatusOK {
+		t.Fatalf("proxies editor status=%d body=%s", got.Code, got.Body.String())
+	}
+	var payload struct {
+		Sequences map[string]string `json:"sequences"`
+	}
+	if err := json.Unmarshal(got.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	proxies := payload.Sequences["proxies"]
+	if !strings.Contains(proxies, "exclude:") || !strings.Contains(proxies, "三网推荐") {
+		t.Fatalf("default keywords missing from proxies editor data: %s", proxies)
 	}
 }

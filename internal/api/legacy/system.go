@@ -90,6 +90,15 @@ func (g *gateway) handleSystemAPI(w http.ResponseWriter, r *http.Request, reques
 		g.writeAppUpdateStatus(w, r, false)
 	case requestPath == "/api/app/check-update" && r.Method == http.MethodPost:
 		g.writeAppUpdateStatus(w, r, true)
+	case requestPath == "/api/app/releases" && r.Method == http.MethodGet:
+		writeJSON(w, http.StatusOK, g.releaseCatalogSnapshot())
+	case requestPath == "/api/app/releases/refresh" && r.Method == http.MethodPost:
+		snapshot, err := g.refreshReleaseCatalog(r.Context())
+		if err != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+			return true
+		}
+		writeJSON(w, http.StatusOK, snapshot)
 	case requestPath == "/api/app/update/status" && r.Method == http.MethodGet:
 		g.writeAppInstallStatus(w, r)
 	case (requestPath == "/api/app/update" || requestPath == "/api/app/update/clear") && r.Method == http.MethodPost:

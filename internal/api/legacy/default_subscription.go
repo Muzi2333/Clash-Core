@@ -2,13 +2,28 @@ package legacy
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"time"
+
+	"github.com/Muzi2333/clash-core/internal/configyaml"
+	"gopkg.in/yaml.v3"
+)
+
+const (
+	defaultProfileID = "clash-default-subscription"
+
+	defaultSubscriptionRefreshInterval = 10 * time.Minute
+	defaultSubscriptionFetchTimeout    = 9 * time.Second
 )
 
 // DefaultSubscription is managed by the application and cannot be deleted or
@@ -16,29 +31,58 @@ import (
 type DefaultSubscription struct {
 	Name      string   `json:"name"`
 	URL       string   `json:"url"`
-	Whitelist []string `json:"whitelist"`
-	Blacklist []string `json:"blacklist"`
+	Include   []string `json:"include"`
+	Exclude   []string `json:"exclude"`
 	UpdatedAt string   `json:"updated_at"`
+	// LegacyWhitelist / LegacyBlacklist accept manifests in the older
+	// whitelist/blacklist format. They are normalized to Include/Exclude.
+	LegacyWhitelist []string `json:"whitelist,omitempty"`
+	LegacyBlacklist []string `json:"blacklist,omitempty"`
 }
 
-const defaultSubscriptionManifestURL = "https://raw.githubusercontent.com/Muzi2333/Clash-App/main/default-subscription.json"
+const defaultSubscriptionManifestURL = "https://raw.githubusercontent.com/Muzixy/Clash-App/main/default-subscription.json"
 
 var builtInDefaultSubscription = DefaultSubscription{
 	Name:      "赔钱机场",
 	URL:       "https://dasho.pqjc.site/api/v1/pq/cdc9b46f88518bb07d25b2847db94d80",
-	Whitelist: []string{},
-	Blacklist: []string{"三网推荐", "避免晚高峰", "AWS", "高速专线", "："},
+	Include:   []string{},
+	Exclude:   []string{"三网推荐", "避免晚高峰", "AWS", "高速专线", "："},
 	UpdatedAt: "2026-12-22",
 }
 
 type defaultSubscriptionStore struct {
-	value   DefaultSubscription
-	checked time.Time
+	mu         sync.Mutex
+	value      DefaultSubscription
+	loaded     bool
+	checkedAt  time.Time
+	refreshing bool
+}
+
+type defaultSubscriptionDiskCache struct {
+	Value     DefaultSubscription `json:"value"`
+	CheckedAt int64               `json:"checkedAt"`
+}
+
+func (v *DefaultSubscription) normalize() {
+	if len(v.Include) == 0 && len(v.LegacyWhitelist) > 0 {
+		v.Include = append([]string{}, v.LegacyWhitelist...)
+	}
+	if len(v.Exclude) == 0 && len(v.LegacyBlacklist) > 0 {
+		v.Exclude = append([]string{}, v.LegacyBlacklist...)
+	}
+	if v.Include == nil {
+		v.Include = []string{}
+	}
+	if v.Exclude == nil {
+		v.Exclude = []string{}
+	}
+	v.LegacyWhitelist, v.LegacyBlacklist = nil, nil
 }
 
 func cloneDefaultSubscription(value DefaultSubscription) DefaultSubscription {
-	value.Whitelist = append([]string{}, value.Whitelist...)
-	value.Blacklist = append([]string{}, value.Blacklist...)
+	value.Include = append([]string{}, value.Include...)
+	value.Exclude = append([]string{}, value.Exclude...)
+	value.LegacyWhitelist, value.LegacyBlacklist = nil, nil
 	return value
 }
 
@@ -47,7 +91,7 @@ func validDefaultSubscription(value DefaultSubscription) bool {
 	if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") || strings.TrimSpace(value.Name) == "" {
 		return false
 	}
-	for _, list := range [][]string{value.Whitelist, value.Blacklist} {
+	for _, list := range [][]string{value.Include, value.Exclude} {
 		for _, item := range list {
 			if strings.TrimSpace(item) == "" || strings.ContainsAny(item, "\r\n\x00") {
 				return false
@@ -65,8 +109,15 @@ func fetchDefaultSubscription(ctx context.Context, endpoint string) (DefaultSubs
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("User-Agent", "Clash-App")
 	client := &http.Client{Timeout: 8 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		if len(via) > 5 || req.URL.Scheme != "https" {
-			return errors.New("默认订阅配置重定向不安全")
+		if len(via) > 5 {
+			return errors.New("默认订阅配置重定向次数过多")
+		}
+		if req.URL.Scheme != "https" {
+			switch req.URL.Hostname() {
+			case "127.0.0.1", "localhost", "::1":
+			default:
+				return errors.New("默认订阅配置重定向不安全")
+			}
 		}
 		return nil
 	}}
@@ -82,23 +133,139 @@ func fetchDefaultSubscription(ctx context.Context, endpoint string) (DefaultSubs
 	if err := json.NewDecoder(http.MaxBytesReader(nil, response.Body, 64<<10)).Decode(&value); err != nil {
 		return DefaultSubscription{}, err
 	}
+	value.normalize()
 	if !validDefaultSubscription(value) {
 		return DefaultSubscription{}, errors.New("默认订阅配置内容无效")
 	}
 	return cloneDefaultSubscription(value), nil
 }
 
-func (g *gateway) resolveDefaultSubscription(ctx context.Context) DefaultSubscription {
-	if g.defaultSubscription.value.Name != "" && time.Since(g.defaultSubscription.checked) < 10*time.Minute {
-		return cloneDefaultSubscription(g.defaultSubscription.value)
-	}
-	value, err := fetchDefaultSubscription(ctx, defaultSubscriptionManifestURL)
-	if err != nil {
-		if g.defaultSubscription.value.Name != "" {
-			return cloneDefaultSubscription(g.defaultSubscription.value)
+// loadDefaultSubscriptionCacheLocked seeds the locally bundled default on a
+// fresh install or reads the last manifest cached on disk. Caller holds mu.
+func (g *gateway) loadDefaultSubscriptionCacheLocked() {
+	store := &g.defaultSubscription
+	store.loaded = true
+	if g.config.defaultSubscriptionCacheFile != "" {
+		if raw, err := os.ReadFile(g.config.defaultSubscriptionCacheFile); err == nil {
+			var cache defaultSubscriptionDiskCache
+			if json.Unmarshal(raw, &cache) == nil {
+				value := cache.Value
+				value.normalize()
+				if validDefaultSubscription(value) {
+					store.value = cloneDefaultSubscription(value)
+					if cache.CheckedAt > 0 {
+						store.checkedAt = time.UnixMilli(cache.CheckedAt)
+					}
+					return
+				}
+			}
 		}
-		return cloneDefaultSubscription(builtInDefaultSubscription)
 	}
-	g.defaultSubscription.value, g.defaultSubscription.checked = value, time.Now()
-	return cloneDefaultSubscription(value)
+	// Fresh install: keep a local copy of the bundled default so the page never
+	// blocks on or blanks out because GitHub is unreachable.
+	store.value = cloneDefaultSubscription(builtInDefaultSubscription)
+	store.checkedAt = time.Time{}
+	g.writeDefaultSubscriptionCacheLocked()
+}
+
+// writeDefaultSubscriptionCacheLocked persists the current value. Caller holds mu.
+func (g *gateway) writeDefaultSubscriptionCacheLocked() {
+	store := &g.defaultSubscription
+	if g.config.defaultSubscriptionCacheFile == "" || store.value.Name == "" {
+		return
+	}
+	cache := defaultSubscriptionDiskCache{Value: cloneDefaultSubscription(store.value)}
+	if !store.checkedAt.IsZero() {
+		cache.CheckedAt = store.checkedAt.UnixMilli()
+	}
+	raw, err := json.MarshalIndent(cache, "", "  ")
+	if err != nil {
+		return
+	}
+	_ = writeAtomicFile(g.config.defaultSubscriptionCacheFile, raw)
+}
+
+// resolveDefaultSubscription returns the cached manifest immediately and
+// refreshes it from GitHub in the background when the cache is stale, so HTTP
+// handlers never block on network access.
+func (g *gateway) resolveDefaultSubscription(_ context.Context) DefaultSubscription {
+	store := &g.defaultSubscription
+	store.mu.Lock()
+	if !store.loaded {
+		g.loadDefaultSubscriptionCacheLocked()
+	}
+	value := cloneDefaultSubscription(store.value)
+	stale := time.Since(store.checkedAt) >= defaultSubscriptionRefreshInterval
+	start := stale && !store.refreshing
+	if start {
+		store.refreshing = true
+	}
+	store.mu.Unlock()
+	if start {
+		go g.refreshDefaultSubscription()
+	}
+	return value
+}
+
+func (g *gateway) refreshDefaultSubscription() {
+	endpoint := g.config.defaultSubscriptionURL
+	if endpoint == "" {
+		endpoint = defaultSubscriptionManifestURL
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), defaultSubscriptionFetchTimeout)
+	defer cancel()
+	value, err := fetchDefaultSubscription(ctx, endpoint)
+	store := &g.defaultSubscription
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	store.refreshing = false
+	store.checkedAt = time.Now()
+	if err == nil {
+		store.value = cloneDefaultSubscription(value)
+	}
+	g.writeDefaultSubscriptionCacheLocked()
+}
+
+// syncDefaultProfileKeywords applies the manifest keyword lists to the managed
+// default profile's proxies extension the first time they change, preserving
+// any manual prepend/append/delete entries and later local edits.
+func (g *gateway) syncDefaultProfileKeywords(manifest DefaultSubscription) {
+	if g.config.profileDir == "" {
+		return
+	}
+	includeJSON, _ := json.Marshal(manifest.Include)
+	excludeJSON, _ := json.Marshal(manifest.Exclude)
+	sum := sha256.Sum256(append(append(includeJSON, '\n'), excludeJSON...))
+	signature := hex.EncodeToString(sum[:])
+	syncFile := filepath.Join(g.config.profileDir, defaultProfileID+".keywords.json")
+	if raw, err := os.ReadFile(syncFile); err == nil && strings.TrimSpace(string(raw)) == signature {
+		return
+	}
+	extPath := filepath.Join(g.config.profileDir, defaultProfileID+".proxies.yaml")
+	extension := configyaml.SequenceExtension{}
+	if raw, err := os.ReadFile(extPath); err == nil {
+		if yaml.Unmarshal(raw, &extension) != nil {
+			extension = configyaml.SequenceExtension{}
+		}
+	}
+	extension.FindProcessMode = ""
+	extension.Include = append([]string{}, manifest.Include...)
+	extension.Exclude = append([]string{}, manifest.Exclude...)
+	if extension.Prepend == nil {
+		extension.Prepend = []any{}
+	}
+	if extension.Append == nil {
+		extension.Append = []any{}
+	}
+	if extension.Delete == nil {
+		extension.Delete = []string{}
+	}
+	content, err := yaml.Marshal(extension)
+	if err != nil {
+		return
+	}
+	if err := writeAtomicFile(extPath, content); err != nil {
+		return
+	}
+	_ = writeAtomicFile(syncFile, []byte(signature))
 }
