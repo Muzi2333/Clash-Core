@@ -12,6 +12,7 @@
 package android
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -82,13 +83,29 @@ func KernelRunning() bool {
 	return kernelRunning
 }
 
+// StartEmbeddedKernel 以当前注入的 VpnService fd 启动内核（helper.KernelControl 实现）。
+func StartEmbeddedKernel(_ context.Context, configPath string) error {
+	fd, mtu := VpnFd()
+	if fd < 0 {
+		return errors.New("VpnService 尚未连接（未注入 tun fd），请先在通知栏或主页连接 VPN")
+	}
+	return StartKernel(configPath, fd, mtu)
+}
+
+// StopEmbeddedKernel 停止内核（helper.KernelControl 实现）。
+func StopEmbeddedKernel(_ context.Context) error { return StopKernel() }
+
+// EmbeddedKernelRunning 报告内核运行状态（helper.KernelControl 实现）。
+func EmbeddedKernelRunning() bool { return KernelRunning() }
+
 // StartKernel 以库形态启动 Mihomo：解析 managed config（etc/config.yaml，
 // 不存在时写入空配置兜底），注入 VpnService fd 后应用配置并启动 controller。
 func StartKernel(configPath string, fd, mtu int) error {
 	kernelMu.Lock()
 	defer kernelMu.Unlock()
 	if kernelRunning {
-		return errors.New("内核已在运行，请先停止再重新启动")
+		// 幂等：VpnService 与 UI「重新检测」可能先后触发启动。
+		return nil
 	}
 	if fd < 0 {
 		return errors.New("VpnService 未注入 tun fd，无法启动内核")

@@ -449,6 +449,14 @@ func (h *Server) stopManagedLockedWithGrace(grace time.Duration) {
 func (h *Server) startCore(ctx context.Context) (map[string]any, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.kernel != nil {
+		// 嵌入式内核（Android）：不 exec 外部二进制，直接以库形态启动。
+		if err := h.kernel.Start(ctx, h.config.managedConfig); err != nil {
+			return nil, err
+		}
+		h.setBootstrap(map[string]any{"state": "ready", "mode": "embedded", "message": "嵌入式内核已启动", "progress": 100})
+		return map[string]any{"ok": true, "mode": "embedded", "state": "running"}, nil
+	}
 	if h.readMode() != "managed" {
 		return nil, fail(409, "外部 Core 请通过原有服务启动")
 	}
@@ -458,6 +466,13 @@ func (h *Server) startCore(ctx context.Context) (map[string]any, error) {
 func (h *Server) stopCore(ctx context.Context) (map[string]any, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.kernel != nil {
+		if err := h.kernel.Stop(ctx); err != nil {
+			return nil, err
+		}
+		h.setBootstrap(map[string]any{"state": "stopped", "mode": "embedded", "message": "嵌入式内核已停止", "progress": 0})
+		return map[string]any{"ok": true, "mode": "embedded", "state": "stopped"}, nil
+	}
 	if h.readMode() != "managed" {
 		return nil, fail(409, "外部 Core 请通过原有服务停止")
 	}
@@ -486,6 +501,21 @@ func (h *Server) stopCore(ctx context.Context) (map[string]any, error) {
 func (h *Server) restartManaged(ctx context.Context) (map[string]any, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.kernel != nil {
+		if err := h.kernel.Stop(ctx); err != nil {
+			return nil, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(200 * time.Millisecond):
+		}
+		if err := h.kernel.Start(ctx, h.config.managedConfig); err != nil {
+			return nil, err
+		}
+		h.setBootstrap(map[string]any{"state": "ready", "mode": "embedded", "message": "嵌入式内核已重启", "progress": 100})
+		return map[string]any{"ok": true, "mode": "embedded", "state": "running"}, nil
+	}
 	proc := h.primary()
 	if proc != nil && !proc.Managed {
 		return nil, fail(409, "当前不是 Manager 托管的 Mihomo Core，不能自动重启")

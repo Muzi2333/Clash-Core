@@ -1,6 +1,7 @@
 package helper
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -24,6 +25,20 @@ type Options struct {
 	Token string
 	// Version 是写入 User-Agent 与日志的版本号。
 	Version string
+	// EmbeddedKernel 可选：嵌入式内核控制（Android）。非 nil 时 /core/start-managed、
+	// /core/stop-managed、/core/restart-managed 不再 exec 外部内核二进制（Android
+	// 禁止执行应用数据目录文件），改为调用该进程内实现。
+	EmbeddedKernel KernelControl
+}
+
+// KernelControl 是嵌入式内核（库形态 Mihomo）的启停接口，由宿主平台实现。
+type KernelControl interface {
+	// Start 以当前托管配置（managedConfig）启动进程内内核。
+	Start(ctx context.Context, configPath string) error
+	// Stop 停止进程内内核并释放 TUN/listener。
+	Stop(ctx context.Context) error
+	// Running 报告进程内内核是否在运行。
+	Running() bool
 }
 
 // transaction 是一次配置/内核变更的待提交事务。
@@ -52,6 +67,7 @@ type Server struct {
 	process            platform.ProcessManager
 	tun                platform.TunAdapter
 	proxy              platform.ProxyAdapter
+	kernel             KernelControl
 	config             helperConfig
 	version            string
 	token              string
@@ -97,6 +113,7 @@ func New(adapter platform.Adapter, opts Options) (*Server, error) {
 		process:      adapter.Process(),
 		tun:          adapter.Tun(),
 		proxy:        adapter.Proxy(),
+		kernel:       opts.EmbeddedKernel,
 		config:       cfg,
 		version:      strings.TrimSpace(opts.Version),
 		token:        token,

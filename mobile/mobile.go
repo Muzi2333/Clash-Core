@@ -167,7 +167,12 @@ func StartWeb(listen, publicDir string) (string, error) {
 	// A-C4 嵌入式运行时（第一阶段）：在进程内实例化与独立 helper 相同的
 	// internal/helper.Server，legacy 网关经 privileged.Client 的内存传输通道
 	// 直接调用其端点，不再依赖 Unix socket（Android 上不存在）。
-	helperSrv, err := helper.New(adapter, helper.Options{Version: version.Get()})
+	// A-C4 嵌入式运行时：进程内 helper + 库形态内核控制，
+	// legacy 网关的启停端点直接驱动进程内内核，不再 exec 外部二进制。
+	helperSrv, err := helper.New(adapter, helper.Options{
+		Version:        version.Get(),
+		EmbeddedKernel: embeddedKernelControl{},
+	})
 	if err != nil {
 		return "", fmt.Errorf("初始化嵌入式 helper 失败: %w", err)
 	}
@@ -239,3 +244,16 @@ func ListenAddr() string {
 	defer serverMu.Unlock()
 	return listenAddr
 }
+
+// embeddedKernelControl 把 helper.KernelControl 桥接到 platform/android 的内核实现。
+type embeddedKernelControl struct{}
+
+func (embeddedKernelControl) Start(ctx context.Context, configPath string) error {
+	return androidplatform.StartEmbeddedKernel(ctx, configPath)
+}
+
+func (embeddedKernelControl) Stop(ctx context.Context) error {
+	return androidplatform.StopEmbeddedKernel(ctx)
+}
+
+func (embeddedKernelControl) Running() bool { return androidplatform.EmbeddedKernelRunning() }
