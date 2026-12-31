@@ -207,9 +207,11 @@ func (h *Server) ensureManagedConfig() error {
 	secret := randomID()
 	content := fmt.Sprintf("mixed-port: 7890\nallow-lan: false\nmode: rule\nlog-level: info\nexternal-controller: 127.0.0.1:9090\nsecret: %q\n", secret)
 	// standalone 部署（Windows/Linux 桌面）附带 TUN 段；auto-redirect 仅在
-	// Unix 生效，Windows 关闭以免走 nftables/iptables 路径。
+	// 桌面 Unix 生效，Windows 关闭以免走 nftables/iptables 路径；Android 为
+	// VpnService fd 注入模式（AutoRoute=false），auto-redirect 必须关闭，否则
+	// sing_tun.New 报 "`auto-route` is required by `auto-redirect`"。
 	autoRedirect := "true"
-	if h.isWindows() {
+	if h.isWindows() || h.adapter.ID() == platform.Android {
 		autoRedirect = "false"
 	}
 	content += "tun:\n  enable: false\n  stack: mixed\n  auto-route: true\n  auto-redirect: " + autoRedirect + "\n  auto-detect-interface: true\n"

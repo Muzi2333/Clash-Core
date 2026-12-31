@@ -178,10 +178,14 @@ func StartKernel(configPath string, fd, mtu int) (err error) {
 	}
 
 	// TUN：消费 VpnService fd；路由由 VpnService.Builder 管理，关闭 auto-route。
+	// auto-redirect 是 nftables 透明代理路径，仅桌面 Unix 有效；fd 模式下必须
+	// 关闭，否则 sing_tun.New 报 "`auto-route` is required by `auto-redirect`"
+	// （真机 Android 17 实测，且上游错误路径存在 nil Close panic）。
 	tun := &cfg.General.Tun
 	tun.Enable = true
 	tun.FileDescriptor = fd
 	tun.AutoRoute = false
+	tun.AutoRedirect = false
 	tun.AutoDetectInterface = false
 	if tun.MTU == 0 && mtu > 0 {
 		tun.MTU = uint32(mtu)
