@@ -31,6 +31,7 @@ type profile struct {
 	ID                string         `json:"id"`
 	Name              string         `json:"name"`
 	URL               string         `json:"url"`
+	Website           string         `json:"website,omitempty"`
 	Type              string         `json:"type,omitempty"`
 	Managed           bool           `json:"managed,omitempty"`
 	Default           bool           `json:"default,omitempty"`
@@ -137,6 +138,26 @@ func (g *gateway) writeProfiles(state profileState) error {
 	return writeAtomicFile(g.config.profilesFile, body)
 }
 
+// normalizeProfileWebsite 规范化可选的“订阅官网”字段：允许留空；非空时必须是
+// http/https 地址（未写协议时补 https://），拒绝控制字符与非法主机。
+func normalizeProfileWebsite(value string) (string, error) {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return "", nil
+	}
+	if len(trimmed) > 512 || strings.ContainsAny(trimmed, "\r\n\x00\t") {
+		return "", errors.New("订阅官网地址过长或包含非法字符")
+	}
+	if !strings.Contains(trimmed, "://") {
+		trimmed = "https://" + trimmed
+	}
+	parsed, err := url.Parse(trimmed)
+	if err != nil || parsed.Host == "" || parsed.Hostname() == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") {
+		return "", errors.New("订阅官网必须是有效的 http/https 地址")
+	}
+	return trimmed, nil
+}
+
 func validSubscriptionUA(value string) bool {
 	return !strings.ContainsFunc(value, func(r rune) bool { return r < 32 || r == 127 })
 }
@@ -152,7 +173,7 @@ func (g *gateway) publicProfile(item *profile, current *string) map[string]any {
 	}
 	isCurrent := current != nil && *current == item.ID
 	return map[string]any{
-		"id": item.ID, "name": item.Name, "url": item.URL, "type": typeName, "managed": item.Managed, "default": item.Default, "enabled": !item.Disabled,
+		"id": item.ID, "name": item.Name, "url": item.URL, "website": item.Website, "type": typeName, "managed": item.Managed, "default": item.Default, "enabled": !item.Disabled,
 		"sourcePath": nullableString(item.SourcePath), "autoUpdate": item.AutoUpdate,
 		"autoApply": item.AutoApply, "intervalMinutes": item.IntervalMinutes,
 		"updatedAt": nullableValue(item.UpdatedAt), "lastError": nullableValue(item.LastError),
@@ -218,7 +239,7 @@ func (g *gateway) handleProfilesAPI(w http.ResponseWriter, r *http.Request, requ
 			}
 		}
 		if !managed {
-			item := &profile{ID: defaultProfileID, Name: defaultConfig.Name, URL: defaultConfig.URL, Type: "remote", Managed: true, Default: true, AutoUpdate: true, IntervalMinutes: 360}
+			item := &profile{ID: defaultProfileID, Name: defaultConfig.Name, URL: defaultConfig.URL, Website: defaultConfig.Website, Type: "remote", Managed: true, Default: true, AutoUpdate: true, IntervalMinutes: 360}
 			state.Items = append(state.Items, item)
 			if err := g.writeProfiles(state); err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -232,8 +253,8 @@ func (g *gateway) handleProfilesAPI(w http.ResponseWriter, r *http.Request, requ
 					item.ETag, item.LastModified, item.ContentSHA256 = "", "", ""
 					profilesChanged = true
 				}
-				if item.Name != defaultConfig.Name || item.URL != defaultConfig.URL {
-					item.Name, item.URL = defaultConfig.Name, defaultConfig.URL
+				if item.Name != defaultConfig.Name || item.URL != defaultConfig.URL || item.Website != defaultConfig.Website {
+					item.Name, item.URL, item.Website = defaultConfig.Name, defaultConfig.URL, defaultConfig.Website
 					profilesChanged = true
 				}
 			}
@@ -256,6 +277,7 @@ func (g *gateway) handleProfilesAPI(w http.ResponseWriter, r *http.Request, requ
 	if requestPath == "/api/profiles" && r.Method == http.MethodPost {
 		var body struct {
 			Name, URL       string
+			Website         string  `json:"website"`
 			UserAgent       string  `json:"userAgent"`
 			AutoUpdate      *bool   `json:"autoUpdate"`
 			AutoApply       bool    `json:"autoApply"`
@@ -277,7 +299,12 @@ func (g *gateway) handleProfilesAPI(w http.ResponseWriter, r *http.Request, requ
 			writeJSON(w, 400, map[string]string{"error": "User-Agent 必须是单行文本"})
 			return true
 		}
-		item := &profile{ID: newHexID(6), Name: body.Name, URL: body.URL, UserAgent: subscriptionOverride(body.UserAgent), Type: "remote", AutoUpdate: body.AutoUpdate == nil || *body.AutoUpdate, AutoApply: body.AutoApply, IntervalMinutes: body.IntervalMinutes}
+		website, err := normalizeProfileWebsite(body.Website)
+		if err != nil {
+			writeJSON(w, 400, map[string]string{"error": err.Error()})
+			return true
+		}
+		item := &profile{ID: newHexID(6), Name: body.Name, URL: body.URL, Website: website, UserAgent: subscriptionOverride(body.UserAgent), Type: "remote", AutoUpdate: body.AutoUpdate == nil || *body.AutoUpdate, AutoApply: body.AutoApply, IntervalMinutes: body.IntervalMinutes}
 		if item.IntervalMinutes == 0 {
 			item.IntervalMinutes = 360
 		}
@@ -465,6 +492,19 @@ func (g *gateway) handleProfilesAPI(w http.ResponseWriter, r *http.Request, requ
 			}
 			writeJSON(w, http.StatusOK, g.publicProfile(item, state.Current))
 			return true
+		}
+		if raw, present := patch["website"]; present {
+			value, ok := raw.(string)
+			if !ok {
+				writeJSON(w, 400, map[string]string{"error": "订阅官网必须是文本"})
+				return true
+			}
+			website, err := normalizeProfileWebsite(value)
+			if err != nil {
+				writeJSON(w, 400, map[string]string{"error": err.Error()})
+				return true
+			}
+			item.Website = website
 		}
 		if raw, present := patch["userAgent"]; present {
 			value, ok := raw.(string)

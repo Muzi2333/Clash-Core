@@ -31,6 +31,7 @@ const (
 type DefaultSubscription struct {
 	Name      string   `json:"name"`
 	URL       string   `json:"url"`
+	Website   string   `json:"website,omitempty"`
 	Include   []string `json:"include"`
 	Exclude   []string `json:"exclude"`
 	UpdatedAt string   `json:"updated_at"`
@@ -90,6 +91,13 @@ func validDefaultSubscription(value DefaultSubscription) bool {
 	parsed, err := url.Parse(strings.TrimSpace(value.URL))
 	if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") || strings.TrimSpace(value.Name) == "" {
 		return false
+	}
+	if strings.TrimSpace(value.Website) != "" {
+		normalized, err := normalizeProfileWebsite(value.Website)
+		if err != nil {
+			return false
+		}
+		value.Website = normalized
 	}
 	for _, list := range [][]string{value.Include, value.Exclude} {
 		for _, item := range list {
