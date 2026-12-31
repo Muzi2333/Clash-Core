@@ -424,16 +424,22 @@ func (h *Server) StopManaged() {
 }
 
 func (h *Server) stopManagedLocked() {
+	h.stopManagedLockedWithGrace(3 * time.Second)
+}
+
+// stopManagedLockedWithGrace 允许调用方为关机/退出/安装前清理指定更短的优雅退出时限，
+// 避免系统关机或安装器等待过久；超时后仍会强制结束托管内核。
+func (h *Server) stopManagedLockedWithGrace(grace time.Duration) {
 	// 停止托管内核时撤销临时端口覆盖（重启后回到原端口）。
 	h.clearTempPorts()
 	// 绝不通过过期 PID 文件误杀无关进程：只终止 ExecutablePath 与托管路径一致的进程。
 	if proc := h.managedProcess(); proc != nil {
-		h.terminateManagedPID(proc.PID, 3*time.Second)
+		h.terminateManagedPID(proc.PID, grace)
 	}
 	// 回收旧 helper 遗留的托管进程（按托管可执行文件精确匹配）。
 	for _, proc := range h.processes() {
 		if proc.Managed {
-			h.terminateManagedPID(proc.PID, 3*time.Second)
+			h.terminateManagedPID(proc.PID, grace)
 		}
 	}
 	h.managed = nil

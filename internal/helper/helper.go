@@ -258,6 +258,10 @@ func (h *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		result, err = h.updateProxyEnvironment(body)
 	case "/system/proxy-environment/sync":
 		result, err = h.syncProxyEnvironment()
+	case "/shutdown/cleanup":
+		// 关机/退出/安装器安装前的快速网络回收：只关闭当前系统代理与托管内核（含 TUN），
+		// 不修改持久化设置，下次启动仍会按用户原有意图恢复。
+		result = h.shutdownCleanup()
 	case "/core/select-mode":
 		result, err = h.selectMode(r.Context(), stringField(body, "mode"))
 	case "/core/start-managed":
