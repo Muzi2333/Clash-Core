@@ -161,6 +161,11 @@ func (g *gateway) loadDefaultSubscriptionCacheLocked() {
 			if json.Unmarshal(raw, &cache) == nil {
 				value := cache.Value
 				value.normalize()
+				// 升级后旧版本缓存的默认清单可能还没有官网字段：对内置默认订阅补齐一次，
+				// 让列表中的“订阅充值官网”入口立即可用；后续刷新仍以 GitHub 清单为准。
+				if value.Website == "" && value.URL == builtInDefaultSubscription.URL {
+					value.Website = builtInDefaultSubscription.Website
+				}
 				if validDefaultSubscription(value) {
 					store.value = cloneDefaultSubscription(value)
 					if cache.CheckedAt > 0 {
