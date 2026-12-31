@@ -147,3 +147,22 @@ func containsAll(text string, parts []string) bool {
 	}
 	return true
 }
+
+func TestDefaultProfileKeywordsPendingApplyTracksAppliedSignature(t *testing.T) {
+	root := t.TempDir()
+	g := newGateway(config{profilesFile: filepath.Join(root, "profiles.json"), profileDir: filepath.Join(root, "profiles")})
+	manifest := DefaultSubscription{Name: "Default", URL: "https://example.com/sub", Include: []string{"A"}, Exclude: []string{"B"}}
+	g.syncDefaultProfileKeywords(manifest)
+	if !g.defaultProfileKeywordsPendingApply() {
+		t.Fatal("new keywords should require applying the active profile")
+	}
+	g.recordDefaultProfileKeywordsApplied()
+	if g.defaultProfileKeywordsPendingApply() {
+		t.Fatal("recorded keyword signature must clear pending re-apply")
+	}
+	manifest.Exclude = []string{"B", "C"}
+	g.syncDefaultProfileKeywords(manifest)
+	if !g.defaultProfileKeywordsPendingApply() {
+		t.Fatal("changed manifest keywords must trigger another apply")
+	}
+}

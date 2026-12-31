@@ -245,6 +245,7 @@ func (g *gateway) handleProfilesAPI(w http.ResponseWriter, r *http.Request, requ
 			}
 		}
 		g.syncDefaultProfileKeywords(defaultConfig)
+		g.scheduleDefaultProfileReapplyLocked(&state)
 		items := make([]map[string]any, 0, len(state.Items))
 		for _, item := range state.Items {
 			items = append(items, g.publicProfile(item, state.Current))
@@ -937,6 +938,9 @@ func (g *gateway) activateProfileLocked(ctx context.Context, state *profileState
 	if err := g.writeProfiles(*state); err != nil {
 		return nil, err
 	}
+	if item.ID == defaultProfileID {
+		g.recordDefaultProfileKeywordsApplied()
+	}
 	return result, nil
 }
 
@@ -1164,6 +1168,8 @@ func (g *gateway) profileSchedulerTick(ctx context.Context) {
 	if err != nil {
 		return
 	}
+	g.syncDefaultProfileKeywords(g.resolveDefaultSubscription(ctx))
+	g.scheduleDefaultProfileReapplyLocked(&state)
 	now := time.Now().UnixMilli()
 	for _, item := range state.Items {
 		if item.Disabled || !item.AutoUpdate || (item.Type != "" && item.Type != "remote") {

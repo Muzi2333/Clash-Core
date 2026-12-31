@@ -940,6 +940,9 @@ func (g *gateway) runStartupTasks(ctx context.Context) {
 		g.syncControllerSettings(ctx)
 	}
 	g.reconcileManagedTunAfterStartup(ctx)
+	if ctx.Err() == nil {
+		g.reconcileDefaultProfileKeywords(ctx)
+	}
 	select {
 	case <-ctx.Done():
 		return

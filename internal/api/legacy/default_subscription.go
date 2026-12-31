@@ -217,31 +217,144 @@ func (g *gateway) refreshDefaultSubscription() {
 	value, err := fetchDefaultSubscription(ctx, endpoint)
 	store := &g.defaultSubscription
 	store.mu.Lock()
-	defer store.mu.Unlock()
 	store.refreshing = false
 	store.checkedAt = time.Now()
 	if err == nil {
 		store.value = cloneDefaultSubscription(value)
 	}
 	g.writeDefaultSubscriptionCacheLocked()
+	manifest := cloneDefaultSubscription(store.value)
+	store.mu.Unlock()
+	if err == nil {
+		g.applyDefaultProfileKeywords(manifest)
+	}
+}
+
+// applyDefaultProfileKeywords syncs the manifest keyword lists into the
+// managed profile extension and re-applies the configuration when the active
+// profile still runs an older (unfiltered) config.
+func (g *gateway) applyDefaultProfileKeywords(manifest DefaultSubscription) {
+	g.profileMu.Lock()
+	defer g.profileMu.Unlock()
+	g.syncDefaultProfileKeywords(manifest)
+	g.scheduleDefaultProfileReapplyLocked(nil)
+}
+
+func keywordListSignature(include, exclude []string) string {
+	if include == nil {
+		include = []string{}
+	}
+	if exclude == nil {
+		exclude = []string{}
+	}
+	includeJSON, _ := json.Marshal(include)
+	excludeJSON, _ := json.Marshal(exclude)
+	sum := sha256.Sum256(append(append(includeJSON, '\n'), excludeJSON...))
+	return hex.EncodeToString(sum[:])
+}
+
+func (g *gateway) defaultProfileExtensionsPath(kind string) string {
+	return filepath.Join(g.config.profileDir, defaultProfileID+"."+kind)
+}
+
+func (g *gateway) defaultProfileKeywordsSignature() (string, bool) {
+	if g.config.profileDir == "" {
+		return "", false
+	}
+	raw, err := os.ReadFile(g.defaultProfileExtensionsPath("proxies.yaml"))
+	if err != nil {
+		return "", false
+	}
+	var extension configyaml.SequenceExtension
+	if err := yaml.Unmarshal(raw, &extension); err != nil {
+		return "", false
+	}
+	return keywordListSignature(extension.Include, extension.Exclude), true
+}
+
+// recordDefaultProfileKeywordsApplied stores the keyword signature that is
+// currently reflected in the active managed config, so the reconciler does not
+// reload the same configuration on every profiles listing.
+func (g *gateway) recordDefaultProfileKeywordsApplied() {
+	if g.config.profileDir == "" {
+		return
+	}
+	signature, ok := g.defaultProfileKeywordsSignature()
+	if !ok {
+		return
+	}
+	_ = writeAtomicFile(g.defaultProfileExtensionsPath("applied-keywords.json"), []byte(signature))
+}
+
+func (g *gateway) defaultProfileKeywordsPendingApply() bool {
+	if g.config.profileDir == "" {
+		return false
+	}
+	signature, ok := g.defaultProfileKeywordsSignature()
+	if !ok {
+		return false
+	}
+	raw, err := os.ReadFile(g.defaultProfileExtensionsPath("applied-keywords.json"))
+	if err != nil {
+		return true
+	}
+	return strings.TrimSpace(string(raw)) != signature
+}
+
+// scheduleDefaultProfileReapplyLocked re-activates the managed default profile
+// when it is the current profile, enabled, and its keyword rules have changed
+// since the last applied configuration. Caller holds profileMu.
+func (g *gateway) scheduleDefaultProfileReapplyLocked(state *profileState) bool {
+	if g.config.privilegedSocket == "" || g.config.profileDir == "" {
+		return false
+	}
+	if state == nil {
+		loaded, err := g.readProfiles()
+		if err != nil {
+			return false
+		}
+		state = &loaded
+	}
+	if state.Current == nil || *state.Current != defaultProfileID {
+		return false
+	}
+	item := findProfile(state, defaultProfileID)
+	if item == nil || item.Disabled {
+		return false
+	}
+	if !g.defaultProfileKeywordsPendingApply() {
+		return false
+	}
+	g.startProfileJobLocked(item.ID, "activate")
+	return true
+}
+
+// reconcileDefaultProfileKeywords runs once at startup so upgrades from
+// versions that synced keywords without re-applying still refresh the runtime
+// config automatically.
+func (g *gateway) reconcileDefaultProfileKeywords(ctx context.Context) {
+	manifest := g.resolveDefaultSubscription(ctx)
+	g.profileMu.Lock()
+	defer g.profileMu.Unlock()
+	g.syncDefaultProfileKeywords(manifest)
+	g.scheduleDefaultProfileReapplyLocked(nil)
 }
 
 // syncDefaultProfileKeywords applies the manifest keyword lists to the managed
 // default profile's proxies extension the first time they change, preserving
 // any manual prepend/append/delete entries and later local edits.
-func (g *gateway) syncDefaultProfileKeywords(manifest DefaultSubscription) {
+func (g *gateway) syncDefaultProfileKeywords(manifest DefaultSubscription) bool {
 	if g.config.profileDir == "" {
-		return
+		return false
 	}
-	includeJSON, _ := json.Marshal(manifest.Include)
-	excludeJSON, _ := json.Marshal(manifest.Exclude)
-	sum := sha256.Sum256(append(append(includeJSON, '\n'), excludeJSON...))
-	signature := hex.EncodeToString(sum[:])
-	syncFile := filepath.Join(g.config.profileDir, defaultProfileID+".keywords.json")
+	signature := keywordListSignature(manifest.Include, manifest.Exclude)
+	syncFile := g.defaultProfileExtensionsPath("keywords.json")
+	extPath := g.defaultProfileExtensionsPath("proxies.yaml")
 	if raw, err := os.ReadFile(syncFile); err == nil && strings.TrimSpace(string(raw)) == signature {
-		return
+		if _, extErr := os.Stat(extPath); extErr == nil {
+			return false
+		}
 	}
-	extPath := filepath.Join(g.config.profileDir, defaultProfileID+".proxies.yaml")
 	extension := configyaml.SequenceExtension{}
 	if raw, err := os.ReadFile(extPath); err == nil {
 		if yaml.Unmarshal(raw, &extension) != nil {
@@ -262,10 +375,11 @@ func (g *gateway) syncDefaultProfileKeywords(manifest DefaultSubscription) {
 	}
 	content, err := yaml.Marshal(extension)
 	if err != nil {
-		return
+		return false
 	}
 	if err := writeAtomicFile(extPath, content); err != nil {
-		return
+		return false
 	}
 	_ = writeAtomicFile(syncFile, []byte(signature))
+	return true
 }
