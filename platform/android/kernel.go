@@ -14,13 +14,16 @@ package android
 import (
 	"context"
 	"errors"
+	stdlog "log"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"sync"
 	"syscall"
 
 	"github.com/metacubex/mihomo/component/dialer"
+	"github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/hub"
 	"github.com/metacubex/mihomo/hub/executor"
 )
@@ -100,7 +103,13 @@ func EmbeddedKernelRunning() bool { return KernelRunning() }
 
 // StartKernel 以库形态启动 Mihomo：解析 managed config（etc/config.yaml，
 // 不存在时写入空配置兜底），注入 VpnService fd 后应用配置并启动 controller。
-func StartKernel(configPath string, fd, mtu int) error {
+// panic 被捕获并转为携带完整堆栈的错误，避免整个应用进程崩溃。
+func StartKernel(configPath string, fd, mtu int) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("内核启动 panic: %v\n%s", r, debug.Stack())
+		}
+	}()
 	kernelMu.Lock()
 	defer kernelMu.Unlock()
 	if kernelRunning {
@@ -145,6 +154,12 @@ func StartKernel(configPath string, fd, mtu int) error {
 	}
 	// GSO 在 Android tun fd 上未验证，保持关闭避免兼容性问题。
 	tun.GSO = false
+	// Android 上强制 gvisor（纯用户态栈）：默认 Mips 栈在部分新内核
+	// （Android 17 实测）上创建失败；gvisor 与 CMFA 常用配置一致。
+	if tun.Stack != constant.TunSystem {
+		tun.Stack = constant.TunGvisor
+	}
+	stdlog.Printf("[android] 内核 TUN 配置: fd=%d mtu=%d stack=%d autoRoute=%v", fd, tun.MTU, tun.Stack, tun.AutoRoute)
 
 	// controller：配置未显式指定时使用固定本机地址（与 helper 默认一致），
 	// secret 沿用配置中的值（loopback only）。
@@ -154,12 +169,18 @@ func StartKernel(configPath string, fd, mtu int) error {
 
 	hub.ApplyConfig(cfg)
 	kernelRunning = true
+	stdlog.Printf("[android] 嵌入式内核启动完成，controller=%s", cfg.Controller.ExternalController)
 	return nil
 }
 
 // StopKernel 停止内核：清理全部 listener（含 TUN）与 provider；controller
 // 服务保留（未运行时 /api/status 报连接失败属正常语义）。
-func StopKernel() error {
+func StopKernel() (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("内核停止 panic: %v\n%s", r, debug.Stack())
+		}
+	}()
 	kernelMu.Lock()
 	defer kernelMu.Unlock()
 	if !kernelRunning {
