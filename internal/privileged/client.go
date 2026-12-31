@@ -23,8 +23,13 @@ const TokenEnv = "CORE_HELPER_TOKEN"
 // SocketPath 的含义按平台由 dialHelper 解释：
 //   - Unix：Unix domain socket 路径；
 //   - Windows：回环 TCP 地址（默认 127.0.0.1:17891），兼容传入空值或遗留路径。
+//
+// Handler 非 nil 时（嵌入模式，如 Android）不建立任何网络连接，
+// 直接在进程内调用该 handler（即 internal/helper.Server），语义与 socket 模式一致。
 type Client struct {
 	SocketPath string
+	// Handler 可选：进程内 helper 实现（嵌入式运行时）。
+	Handler http.Handler
 	// Token 可选：为空时回退读取环境变量 CORE_HELPER_TOKEN。
 	Token string
 }
@@ -42,11 +47,16 @@ func (c Client) GetJSON(ctx context.Context, apiPath string, target any) error {
 }
 
 func (c Client) DoJSON(ctx context.Context, method, apiPath string, payload, target any, timeout time.Duration) error {
-	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return dialHelper(ctx, c.SocketPath)
-	}}
-	defer transport.CloseIdleConnections()
-	client := &http.Client{Transport: transport, Timeout: timeout}
+	var client *http.Client
+	if c.Handler != nil {
+		client = &http.Client{Transport: handlerTransport{handler: c.Handler}, Timeout: timeout}
+	} else {
+		transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return dialHelper(ctx, c.SocketPath)
+		}}
+		defer transport.CloseIdleConnections()
+		client = &http.Client{Transport: transport, Timeout: timeout}
+	}
 	var body io.Reader
 	if payload != nil {
 		encoded, err := json.Marshal(payload)
@@ -100,3 +110,39 @@ func CheckAuth(header, token string) bool {
 
 // ErrUnauthorized 表示 helper 拒绝了请求（缺少或错误的 Bearer token）。
 var ErrUnauthorized = errors.New("特权助手拒绝了请求：缺少或错误的访问令牌")
+
+// handlerTransport 把 http.Client 请求直接交给进程内 helper handler，
+// 供嵌入模式（Android）复用同一套端点语义而不经过 socket/TCP。
+type handlerTransport struct {
+	handler http.Handler
+}
+
+type inProcessResponse struct {
+	header http.Header
+	buf    bytes.Buffer
+	status int
+}
+
+func (r *inProcessResponse) Header() http.Header         { return r.header }
+func (r *inProcessResponse) Write(body []byte) (int, error) { return r.buf.Write(body) }
+func (r *inProcessResponse) WriteHeader(status int)      {
+	if r.status == 0 {
+		r.status = status
+	}
+}
+
+func (t handlerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	rec := &inProcessResponse{header: make(http.Header)}
+	t.handler.ServeHTTP(rec, req)
+	status := rec.status
+	if status == 0 {
+		status = http.StatusOK
+	}
+	return &http.Response{
+		StatusCode: status,
+		Status:     fmt.Sprintf("%d %s", status, http.StatusText(status)),
+		Header:     rec.header,
+		Body:       io.NopCloser(&rec.buf),
+		Request:    req,
+	}, nil
+}

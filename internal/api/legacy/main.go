@@ -26,7 +26,7 @@ import (
 	"github.com/Muzi2333/clash-core/internal/logstore"
 	"github.com/Muzi2333/clash-core/internal/mihomo"
 	"github.com/Muzi2333/clash-core/internal/mihomolog"
-	"github.com/Muzi2333/clash-core/internal/privileged"
+
 )
 
 const appName = "clash-for-fnos"
@@ -47,6 +47,9 @@ type config struct {
 	selectedFile       string
 	managedConfigFile  string
 	privilegedSocket   string
+	// helperHandler 可选：嵌入模式（Android）下进程内直接调用 helper 端点，
+	// 不再依赖 Unix socket / 回环 TCP。非 nil 时 privileged.Client 走内存传输。
+	helperHandler      http.Handler
 	mihomoLogFile      string
 	configMetaFile     string
 	backupDir          string
@@ -272,7 +275,7 @@ func (g *gateway) handleConfigAPI(w http.ResponseWriter, r *http.Request, reques
 		writeJSON(w, 200, payload)
 	case requestPath == "/api/config/effective" && r.Method == http.MethodGet:
 		var payload any
-		if err := (privileged.Client{SocketPath: g.config.privilegedSocket}).GetJSON(r.Context(), "/config/active-raw", &payload); err != nil {
+		if err := g.helperClient().GetJSON(r.Context(), "/config/active-raw", &payload); err != nil {
 			writeJSON(w, 502, map[string]string{"error": err.Error()})
 		} else {
 			writeConditionalJSON(w, r, payload)
@@ -523,7 +526,7 @@ func restoreFileSnapshot(file string, raw []byte, existed bool) {
 
 func (g *gateway) activeStartupConfig(ctx context.Context) ([]byte, map[string]any, error) {
 	payload := map[string]any{}
-	err := (privileged.Client{SocketPath: g.config.privilegedSocket}).DoJSON(ctx, http.MethodGet, "/config/active-raw", nil, &payload, 3*time.Second)
+	err := g.helperClient().DoJSON(ctx, http.MethodGet, "/config/active-raw", nil, &payload, 3*time.Second)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -624,7 +627,7 @@ func (g *gateway) syncStartupConfigWithStage(ctx context.Context, raw []byte, st
 	}
 	started := time.Now()
 	stages := map[string]int64{}
-	helper := privileged.Client{SocketPath: g.config.privilegedSocket}
+	helper := g.helperClient()
 	progress("inspect", "正在检查当前启动配置…")
 	activeStarted := time.Now()
 	activeRaw, active, activeErr := g.activeStartupConfig(ctx)
@@ -823,7 +826,7 @@ func (g *gateway) handleSettings(w http.ResponseWriter, r *http.Request, request
 		}
 		if auto, ok := document["controllerAutoDetect"].(bool); !ok || auto {
 			var status map[string]any
-			if err := (privileged.Client{SocketPath: g.config.privilegedSocket}).GetJSON(r.Context(), "/status", &status); err == nil {
+			if err := g.helperClient().GetJSON(r.Context(), "/status", &status); err == nil {
 				appsettings.SyncController(document, status)
 			}
 		}
@@ -844,7 +847,7 @@ func (g *gateway) handleSettings(w http.ResponseWriter, r *http.Request, request
 
 func (g *gateway) syncControllerSettings(ctx context.Context) {
 	var status map[string]any
-	if err := (privileged.Client{SocketPath: g.config.privilegedSocket}).GetJSON(ctx, "/status", &status); err != nil {
+	if err := g.helperClient().GetJSON(ctx, "/status", &status); err != nil {
 		return
 	}
 	_ = g.settings.WithDocument(func(document map[string]any) error { appsettings.SyncController(document, status); return nil })
@@ -1246,7 +1249,7 @@ func (g *gateway) proxyGroupOrder(ctx context.Context) ([]string, string, any) {
 		ConfigPath string   `json:"configPath"`
 	}
 	if g.config.privilegedSocket != "" {
-		if err := (privileged.Client{SocketPath: g.config.privilegedSocket}).GetJSON(ctx, "/config/proxy-group-order", &startup); err == nil && len(startup.Order) > 0 {
+		if err := g.helperClient().GetJSON(ctx, "/config/proxy-group-order", &startup); err == nil && len(startup.Order) > 0 {
 			return startup.Order, "startup", startup.ConfigPath
 		}
 	}

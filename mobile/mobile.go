@@ -20,6 +20,7 @@ import (
 
 	"github.com/Muzi2333/clash-core/internal/api"
 	"github.com/Muzi2333/clash-core/internal/api/legacy"
+	"github.com/Muzi2333/clash-core/internal/helper"
 	"github.com/Muzi2333/clash-core/internal/platform"
 	"github.com/Muzi2333/clash-core/internal/version"
 	androidplatform "github.com/Muzi2333/clash-core/platform/android"
@@ -131,6 +132,13 @@ func StartWeb(listen, publicDir string) (string, error) {
 		return "", fmt.Errorf("监听 %s 失败: %w", listen, err)
 	}
 	caps := adapter.Capabilities()
+	// A-C4 嵌入式运行时（第一阶段）：在进程内实例化与独立 helper 相同的
+	// internal/helper.Server，legacy 网关经 privileged.Client 的内存传输通道
+	// 直接调用其端点，不再依赖 Unix socket（Android 上不存在）。
+	helperSrv, err := helper.New(adapter, helper.Options{Version: version.Get()})
+	if err != nil {
+		return "", fmt.Errorf("初始化嵌入式 helper 失败: %w", err)
+	}
 	gw := legacy.New(legacy.Options{
 		Platform:        string(platform.Android),
 		ConfigDir:       paths.ConfigDir,
@@ -140,6 +148,7 @@ func StartWeb(listen, publicDir string) (string, error) {
 		AuthUser:        "admin",
 		LocalTrusted:    true,
 		PrivilegedSocket: "",
+		EmbeddedHelper:  helperSrv,
 		ReleaseRepo:     os.Getenv("CORE_RELEASE_REPO"),
 		Capabilities: map[string]bool{
 			"appIcons":                  caps.AppIcons,
@@ -167,6 +176,7 @@ func StartWeb(listen, publicDir string) (string, error) {
 		_ = srv.Serve(ln)
 		cancel()
 		gw.Shutdown(context.Background())
+		helperSrv.Close()
 		serverMu.Lock()
 		if server == srv {
 			server = nil

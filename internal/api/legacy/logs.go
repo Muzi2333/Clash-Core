@@ -12,7 +12,7 @@ import (
 
 	"github.com/Muzi2333/clash-core/internal/logstore"
 	"github.com/Muzi2333/clash-core/internal/mihomolog"
-	"github.com/Muzi2333/clash-core/internal/privileged"
+
 )
 
 func (g *gateway) logSettingsFile() string {
@@ -28,7 +28,7 @@ func (g *gateway) logSettingsStatus(ctx context.Context) (map[string]any, error)
 		return nil, err
 	}
 	core := map[string]any{"available": false, "size": 0, "maxBytes": int64(settings.Core.MaxMiB) * logstore.MiB}
-	if err := (privileged.Client{SocketPath: g.config.privilegedSocket}).DoJSON(ctx, http.MethodGet, "/logs/status", nil, &core, 3*time.Second); err != nil {
+	if err := g.helperClient().DoJSON(ctx, http.MethodGet, "/logs/status", nil, &core, 3*time.Second); err != nil {
 		core["available"] = false
 		core["error"] = "Helper 不可用，Core 日志设置将在助手启动后生效"
 	}
@@ -52,7 +52,7 @@ func (g *gateway) handleLogSettings(w http.ResponseWriter, r *http.Request, path
 			return true
 		}
 		var status map[string]any
-		err := (privileged.Client{SocketPath: g.config.privilegedSocket}).DoJSON(r.Context(), http.MethodPost, "/logs/clear", map[string]any{}, &status, 5*time.Second)
+		err := g.helperClient().DoJSON(r.Context(), http.MethodPost, "/logs/clear", map[string]any{}, &status, 5*time.Second)
 		if err != nil {
 			writeJSON(w, 503, map[string]string{"error": err.Error()})
 		} else {
@@ -111,7 +111,7 @@ func (g *gateway) readCoreLogs(w http.ResponseWriter, r *http.Request) {
 	// Forward only supported query fields; the helper owns the fixed file path.
 	params := url.Values{"limit": {limit}, "search": {values.Get("search")}, "cursor": {values.Get("cursor")}}
 	var page logstore.RawPage
-	err = (privileged.Client{SocketPath: g.config.privilegedSocket}).DoJSON(r.Context(), http.MethodGet, "/logs/core?"+params.Encode(), nil, &page, 12*time.Second)
+	err = g.helperClient().DoJSON(r.Context(), http.MethodGet, "/logs/core?"+params.Encode(), nil, &page, 12*time.Second)
 	if err != nil {
 		code := 503
 		if err.Error() == logstore.ErrCursorExpired.Error() {

@@ -19,7 +19,7 @@ import (
 	"time"
 
 	"github.com/Muzi2333/clash-core/internal/configyaml"
-	"github.com/Muzi2333/clash-core/internal/privileged"
+
 )
 
 const (
@@ -1311,7 +1311,7 @@ func (g *gateway) inspectLocal(ctx context.Context, file, source, scope string) 
 	candidate := localCandidate{Path: file, ActualPath: file, Source: source, Namespace: "host", AccessScope: scope}
 	if scope == "system" {
 		var info map[string]any
-		err := (privileged.Client{SocketPath: g.config.privilegedSocket}).DoJSON(ctx, http.MethodPost, "/config/inspect-path", map[string]any{"path": file}, &info, 10*time.Second)
+		err := g.helperClient().DoJSON(ctx, http.MethodPost, "/config/inspect-path", map[string]any{"path": file}, &info, 10*time.Second)
 		if err == nil {
 			candidate.Exists, _ = info["exists"].(bool)
 			candidate.Readable, _ = info["readable"].(bool)
@@ -1373,7 +1373,7 @@ func scanYAML(root string, maxDepth int) []string {
 
 func (g *gateway) discoverLocalRuntime(ctx context.Context) *localRuntime {
 	var status map[string]any
-	if err := (privileged.Client{SocketPath: g.config.privilegedSocket}).GetJSON(ctx, "/status", &status); err != nil {
+	if err := g.helperClient().GetJSON(ctx, "/status", &status); err != nil {
 		return nil
 	}
 	pid := int(numberValue(status["pid"]))
@@ -1435,7 +1435,7 @@ func (g *gateway) readLocalCandidate(ctx context.Context, candidate localCandida
 	var body []byte
 	if candidate.ViaHelper {
 		var result map[string]any
-		if err := (privileged.Client{SocketPath: g.config.privilegedSocket}).DoJSON(ctx, http.MethodPost, "/config/read-path", map[string]any{"path": candidate.ActualPath}, &result, 15*time.Second); err != nil {
+		if err := g.helperClient().DoJSON(ctx, http.MethodPost, "/config/read-path", map[string]any{"path": candidate.ActualPath}, &result, 15*time.Second); err != nil {
 			return nil, err
 		}
 		body = []byte(fmt.Sprint(result["content"]))

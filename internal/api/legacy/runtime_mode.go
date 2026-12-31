@@ -10,7 +10,7 @@ import (
 
 	"github.com/Muzi2333/clash-core/internal/configyaml"
 	"github.com/Muzi2333/clash-core/internal/mihomo"
-	"github.com/Muzi2333/clash-core/internal/privileged"
+
 )
 
 func (g *gateway) updateRuntimeMode(ctx context.Context, live *mihomo.Client, mode string) error {
@@ -30,7 +30,7 @@ func (g *gateway) updateRuntimeMode(ctx context.Context, live *mihomo.Client, mo
 	if previousMode != "rule" && previousMode != "global" && previousMode != "direct" {
 		return errors.New("无法确认原运行模式")
 	}
-	helper := privileged.Client{SocketPath: g.config.privilegedSocket}
+	helper := g.helperClient()
 	var prepared map[string]any
 	if err = helper.DoJSON(ctx, http.MethodPost, "/config/mode", map[string]any{"mode": mode}, &prepared, time.Minute); err != nil {
 		return fmt.Errorf("准备运行模式失败: %w", err)

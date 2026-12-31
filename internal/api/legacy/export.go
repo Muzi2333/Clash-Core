@@ -25,6 +25,10 @@ type Options struct {
 	GatewayPrefix string
 	// PrivilegedSocket 特权 helper 的 Unix socket 路径（W3 改为 SPI transport）。
 	PrivilegedSocket string
+	// EmbeddedHelper 可选：嵌入模式（Android）下进程内的 helper 实现
+	//（internal/helper.Server）。非 nil 时所有 privileged 调用在进程内完成，
+	// 不再经过 socket；语义与独立 helper 进程一致。
+	EmbeddedHelper http.Handler
 	// ListenAddr 实际监听地址，仅用于旧鉴权/CSRF 判定逻辑。
 	ListenAddr string
 	// AuthUser / AuthPassword 远程访问口令；本地壳启动时可留空并置 LocalTrusted。
@@ -59,6 +63,7 @@ func New(opts Options) *Gateway {
 		publicDir:                    opts.PublicDir,
 		gateway:                      opts.GatewayPrefix,
 		privilegedSocket:             opts.PrivilegedSocket,
+		helperHandler:                opts.EmbeddedHelper,
 		accessiblePaths:              opts.AccessiblePaths,
 		releaseRepo:                  opts.ReleaseRepo,
 		capabilities:                 opts.Capabilities,

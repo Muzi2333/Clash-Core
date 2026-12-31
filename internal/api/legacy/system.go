@@ -23,8 +23,14 @@ import (
 	"github.com/Muzi2333/clash-core/internal/privileged"
 )
 
+// helperClient 返回特权 helper 客户端；嵌入模式（Android）下通过
+// EmbeddedHelper 在进程内直接调用同一套 helper 端点，不依赖 socket。
+func (g *gateway) helperClient() privileged.Client {
+	return privileged.Client{SocketPath: g.config.privilegedSocket, Handler: g.config.helperHandler}
+}
+
 func (g *gateway) helperJSON(ctx context.Context, method, apiPath string, payload, target any, timeout time.Duration) error {
-	return (privileged.Client{SocketPath: g.config.privilegedSocket}).DoJSON(ctx, method, apiPath, payload, target, timeout)
+	return g.helperClient().DoJSON(ctx, method, apiPath, payload, target, timeout)
 }
 
 func (g *gateway) handleSystemAPI(w http.ResponseWriter, r *http.Request, requestPath string) bool {
