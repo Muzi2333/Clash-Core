@@ -39,6 +39,9 @@ type KernelControl interface {
 	Stop(ctx context.Context) error
 	// Running 报告进程内内核是否在运行。
 	Running() bool
+	// Validate 用进程内 Mihomo 库校验配置文件（替代外部内核 `mihomo -t`，
+	// Android 禁止执行应用数据目录二进制）。
+	Validate(ctx context.Context, configPath string) error
 }
 
 // transaction 是一次配置/内核变更的待提交事务。

@@ -29,6 +29,10 @@ type Options struct {
 	//（internal/helper.Server）。非 nil 时所有 privileged 调用在进程内完成，
 	// 不再经过 socket；语义与独立 helper 进程一致。
 	EmbeddedHelper http.Handler
+	// EmbeddedKernel 标记嵌入式内核模式（Android）：TUN fd 由 VpnService 一次性
+	// 提供，配置热重载（mihomo PUT /configs 会关闭并重建 TUN）不可用；
+	// 配置变更改为 deferred-restart，由宿主壳重启 VPN 加载新配置。
+	EmbeddedKernel bool
 	// ListenAddr 实际监听地址，仅用于旧鉴权/CSRF 判定逻辑。
 	ListenAddr string
 	// AuthUser / AuthPassword 远程访问口令；本地壳启动时可留空并置 LocalTrusted。
@@ -64,6 +68,7 @@ func New(opts Options) *Gateway {
 		gateway:                      opts.GatewayPrefix,
 		privilegedSocket:             opts.PrivilegedSocket,
 		helperHandler:                opts.EmbeddedHelper,
+		embeddedKernel:               opts.EmbeddedKernel,
 		accessiblePaths:              opts.AccessiblePaths,
 		releaseRepo:                  opts.ReleaseRepo,
 		capabilities:                 opts.Capabilities,

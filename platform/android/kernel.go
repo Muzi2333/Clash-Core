@@ -21,6 +21,7 @@ import (
 	"runtime/debug"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/metacubex/mihomo/component/dialer"
 	"github.com/metacubex/mihomo/constant"
@@ -101,6 +102,29 @@ func StopEmbeddedKernel(_ context.Context) error { return StopKernel() }
 // EmbeddedKernelRunning 报告内核运行状态（helper.KernelControl 实现）。
 func EmbeddedKernelRunning() bool { return KernelRunning() }
 
+// ValidateEmbeddedKernel 用进程内 Mihomo 库校验配置文件（helper.KernelControl 实现，
+// 替代外部内核 `mihomo -t`——Android 禁止执行应用数据目录二进制）。
+func ValidateEmbeddedKernel(ctx context.Context, configPath string) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("配置校验 panic: %v\n%s", r, debug.Stack())
+		}
+	}()
+	raw, err := os.ReadFile(configPath)
+	if err != nil {
+		return fmt.Errorf("读取待校验配置失败: %w", err)
+	}
+	paths := Current().Paths()
+	constant.SetHomeDir(paths.ConfigDir)
+	if geoErr := ensureGeoAssets(ctx, paths.ConfigDir, string(raw)); geoErr != nil {
+		return geoErr
+	}
+	if _, err := executor.ParseWithBytes(raw); err != nil {
+		return fmt.Errorf("Mihomo 配置校验失败: %w", err)
+	}
+	return nil
+}
+
 // StartKernel 以库形态启动 Mihomo：解析 managed config（etc/config.yaml，
 // 不存在时写入空配置兜底），注入 VpnService fd 后应用配置并启动 controller。
 // panic 被捕获并转为携带完整堆栈的错误，避免整个应用进程崩溃。
@@ -123,6 +147,7 @@ func StartKernel(configPath string, fd, mtu int) (err error) {
 		paths := Current().Paths()
 		configPath = filepath.Join(paths.ConfigDir, "config.yaml")
 	}
+	paths := Current().Paths()
 	if _, err := os.Stat(configPath); err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("读取内核配置失败: %w", err)
@@ -138,6 +163,15 @@ func StartKernel(configPath string, fd, mtu int) (err error) {
 	if err != nil {
 		return fmt.Errorf("读取内核配置失败: %w", err)
 	}
+	// mihomo 库模式的 home 目录指向 app 配置目录（geo 资产、缓存落位）。
+	constant.SetHomeDir(paths.ConfigDir)
+	// GEO 资产预下载：订阅配置普遍含 GEOIP/GEOSITE 规则，缺失时内核初始化失败。
+	geoCtx, geoCancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	if geoErr := ensureGeoAssets(geoCtx, paths.ConfigDir, string(raw)); geoErr != nil {
+		geoCancel()
+		return geoErr
+	}
+	geoCancel()
 	cfg, err := executor.ParseWithBytes(raw)
 	if err != nil {
 		return fmt.Errorf("解析内核配置失败: %w", err)

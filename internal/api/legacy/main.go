@@ -50,6 +50,7 @@ type config struct {
 	// helperHandler 可选：嵌入模式（Android）下进程内直接调用 helper 端点，
 	// 不再依赖 Unix socket / 回环 TCP。非 nil 时 privileged.Client 走内存传输。
 	helperHandler      http.Handler
+	embeddedKernel     bool
 	mihomoLogFile      string
 	configMetaFile     string
 	backupDir          string
@@ -576,6 +577,31 @@ func waitControllerWithClient(ctx context.Context, client *mihomo.Client, timeou
 func (g *gateway) saveAndApplyConfig(ctx context.Context, raw []byte) error {
 	started := time.Now()
 	previous, previousErr := os.ReadFile(g.config.managedConfigFile)
+	if g.config.embeddedKernel {
+		// 嵌入式内核（Android）：校验 + 落盘，不热重载（TUN fd 一次性）；
+		// 宿主壳在收到 saved-only 后重启 VPN 使新配置生效。
+		normalized, normalizeErr := configyaml.NormalizeTunDNSHijack(raw)
+		if normalizeErr != nil {
+			return normalizeErr
+		}
+		if err := writeAtomicFile(g.config.managedConfigFile, normalized); err != nil {
+			return err
+		}
+		meta := map[string]any{}
+		if body, err := os.ReadFile(g.config.configMetaFile); err == nil {
+			_ = json.Unmarshal(body, &meta)
+		}
+		meta["active"] = true
+		meta["savedAt"] = time.Now().UnixMilli()
+		meta["activationMethod"] = "deferred-restart"
+		body, _ := json.MarshalIndent(meta, "", "  ")
+		if err := writeAtomicFile(g.config.configMetaFile, body); err != nil {
+			return err
+		}
+		log.Printf("配置应用完成 result=saved-only(嵌入模式，等待 VPN 重启生效) duration=%dms", time.Since(started).Milliseconds())
+		g.rulesChanged()
+		return nil
+	}
 	raw, client, err := g.prepareLiveConfig(ctx, raw)
 	if err != nil {
 		return err
@@ -631,9 +657,21 @@ func (g *gateway) syncStartupConfigWithStage(ctx context.Context, raw []byte, st
 	progress("inspect", "正在检查当前启动配置…")
 	activeStarted := time.Now()
 	activeRaw, active, activeErr := g.activeStartupConfig(ctx)
-	raw, client, err := g.prepareLiveConfig(ctx, raw)
-	if err != nil {
-		return nil, err
+	var client *mihomo.Client
+	if g.config.embeddedKernel {
+		// 嵌入式内核（Android）：内核可能未运行，热重载不可用（TUN fd 一次性），
+		// 跳过 Controller 凭据协调，只做配置规范化。
+		normalized, normalizeErr := configyaml.NormalizeTunDNSHijack(raw)
+		if normalizeErr != nil {
+			return nil, normalizeErr
+		}
+		raw = normalized
+	} else {
+		var err error
+		raw, client, err = g.prepareLiveConfig(ctx, raw)
+		if err != nil {
+			return nil, err
+		}
 	}
 	stages["inspect"] = time.Since(activeStarted).Milliseconds()
 	if activeErr == nil && bytes.Equal(activeRaw, raw) && sameConfigFile(g.config.managedConfigFile, raw) && (len(forceReload) == 0 || !forceReload[0]) {
@@ -657,7 +695,7 @@ func (g *gateway) syncStartupConfigWithStage(ctx context.Context, raw []byte, st
 	stages["validate"] = time.Since(prepareStarted).Milliseconds()
 	txID, _ := syncResult["txId"].(string)
 	previousDevice := ""
-	if _, declared := syncResult["tunEnabled"].(bool); declared {
+	if _, declared := syncResult["tunEnabled"].(bool); declared && client != nil {
 		if rt, err := readRuntimeTun(ctx, client); err == nil {
 			previousDevice = rt.Device
 		}
@@ -684,13 +722,18 @@ func (g *gateway) syncStartupConfigWithStage(ctx context.Context, raw []byte, st
 		}
 		if runtime {
 			if restartedForTun {
-				restartErr := g.helperJSON(rollbackCtx, http.MethodPost, "/core/restart-managed", map[string]any{}, nil, 20*time.Second)
-				cause = errors.Join(cause, restartErr)
-				if restartErr == nil {
-					g.syncControllerSettings(rollbackCtx)
-					cause = errors.Join(cause, g.waitController(rollbackCtx, 12*time.Second))
+				if g.config.embeddedKernel {
+					// 嵌入式内核：restart 会复用已关闭的 fd 必然失败，由宿主壳重启 VPN。
+					log.Printf("嵌入式模式跳过内核重启回滚（由宿主 VPN 重启恢复）")
+				} else {
+					restartErr := g.helperJSON(rollbackCtx, http.MethodPost, "/core/restart-managed", map[string]any{}, nil, 20*time.Second)
+					cause = errors.Join(cause, restartErr)
+					if restartErr == nil {
+						g.syncControllerSettings(rollbackCtx)
+						cause = errors.Join(cause, g.waitController(rollbackCtx, 12*time.Second))
+					}
 				}
-			} else {
+			} else if client != nil {
 				cause = errors.Join(cause, restoreRuntimeConfigWithClient(client, previous))
 			}
 		}
@@ -709,7 +752,13 @@ func (g *gateway) syncStartupConfigWithStage(ctx context.Context, raw []byte, st
 		effective = []byte(value)
 	}
 	restartTun := syncResult["managed"] == true && syncResult["tunEnabled"] == true && syncResult["previousTunEnabled"] == false
-	if activation["method"] == "hot-reload" && restartTun {
+	if activation["method"] == "hot-reload" && g.config.embeddedKernel {
+		// 嵌入式内核（Android）：热重载会关闭并重建 TUN（fd 已随旧 listener 关闭，
+		// 无法复用），由宿主壳重启 VPN 加载新配置。
+		progress("deferred-restart", "配置已保存，等待 VPN 重启后生效…")
+		activation["method"] = "deferred-restart"
+		restartedForTun = true
+	} else if activation["method"] == "hot-reload" && restartTun {
 		progress("restart-managed", "正在释放虚拟网卡并重启 Core…")
 		restartedForTun = true
 		if err := g.helperJSON(ctx, http.MethodPost, "/core/restart-managed", map[string]any{}, nil, 20*time.Second); err != nil {
@@ -725,19 +774,21 @@ func (g *gateway) syncStartupConfigWithStage(ctx context.Context, raw []byte, st
 		}
 		stages["apply"] = time.Since(applyStarted).Milliseconds()
 	}
-	progress("controller", "正在等待 Mihomo Controller 恢复…")
-	readyStarted := time.Now()
-	if err := waitControllerWithClient(ctx, client, 30*time.Second); err != nil {
-		return nil, rollback(fmt.Errorf("确认 Controller 状态失败: %w", err), true)
-	}
-	if _, declared := syncResult["tunEnabled"].(bool); declared && (syncResult["tunEnabled"] == true || syncResult["previousTunEnabled"] == true) {
-		expected, _ := syncResult["tunEnabled"].(bool)
-		if err := g.waitVerifiedTun(ctx, expected, 15*time.Second, previousDevice); err != nil {
-			return nil, rollback(err, true)
+	if !g.config.embeddedKernel {
+		progress("controller", "正在等待 Mihomo Controller 恢复…")
+		readyStarted := time.Now()
+		if err := waitControllerWithClient(ctx, client, 30*time.Second); err != nil {
+			return nil, rollback(fmt.Errorf("确认 Controller 状态失败: %w", err), true)
+		}
+		stages["controllerReady"] = time.Since(readyStarted).Milliseconds()
+		if _, declared := syncResult["tunEnabled"].(bool); declared && (syncResult["tunEnabled"] == true || syncResult["previousTunEnabled"] == true) {
+			expected, _ := syncResult["tunEnabled"].(bool)
+			if err := g.waitVerifiedTun(ctx, expected, 15*time.Second, previousDevice); err != nil {
+				return nil, rollback(err, true)
+			}
 		}
 	}
-	stages["controllerReady"] = time.Since(readyStarted).Milliseconds()
-	progress("persist", "Controller 已恢复，正在保存配置与元数据…")
+	progress("persist", "正在保存配置与元数据…")
 	persistStarted := time.Now()
 	if err := g.backupConfig(); err != nil {
 		return nil, rollback(fmt.Errorf("备份托管配置失败: %w", err), true)

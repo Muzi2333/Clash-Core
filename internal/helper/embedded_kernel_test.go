@@ -38,6 +38,10 @@ func (f *fakeKernelControl) Stop(_ context.Context) error {
 
 func (f *fakeKernelControl) Running() bool { return f.running }
 
+func (f *fakeKernelControl) Validate(_ context.Context, configPath string) error {
+	return nil
+}
+
 func newEmbeddedKernelServer(t *testing.T, kernel *fakeKernelControl) *Server {
 	t.Helper()
 	dir := t.TempDir()

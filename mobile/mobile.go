@@ -177,16 +177,17 @@ func StartWeb(listen, publicDir string) (string, error) {
 		return "", fmt.Errorf("初始化嵌入式 helper 失败: %w", err)
 	}
 	gw := legacy.New(legacy.Options{
-		Platform:        string(platform.Android),
-		ConfigDir:       paths.ConfigDir,
-		StateDir:        paths.StateDir,
-		PublicDir:       publicDir,
-		ListenAddr:      ln.Addr().String(),
-		AuthUser:        "admin",
-		LocalTrusted:    true,
+		Platform:         string(platform.Android),
+		ConfigDir:        paths.ConfigDir,
+		StateDir:         paths.StateDir,
+		PublicDir:        publicDir,
+		ListenAddr:       ln.Addr().String(),
+		AuthUser:         "admin",
+		LocalTrusted:     true,
 		PrivilegedSocket: "",
-		EmbeddedHelper:  helperSrv,
-		ReleaseRepo:     os.Getenv("CORE_RELEASE_REPO"),
+		EmbeddedHelper:   helperSrv,
+		EmbeddedKernel:   true,
+		ReleaseRepo:      os.Getenv("CORE_RELEASE_REPO"),
 		Capabilities: map[string]bool{
 			"appIcons":                  caps.AppIcons,
 			"appUpdates":                caps.AppUpdates,
@@ -257,3 +258,7 @@ func (embeddedKernelControl) Stop(ctx context.Context) error {
 }
 
 func (embeddedKernelControl) Running() bool { return androidplatform.EmbeddedKernelRunning() }
+
+func (embeddedKernelControl) Validate(ctx context.Context, configPath string) error {
+	return androidplatform.ValidateEmbeddedKernel(ctx, configPath)
+}
