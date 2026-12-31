@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -46,6 +47,7 @@ const defaultSubscriptionManifestURL = "https://raw.githubusercontent.com/Muzixy
 var builtInDefaultSubscription = DefaultSubscription{
 	Name:      "赔钱机场",
 	URL:       "https://dasho.pqjc.site/api/v1/pq/cdc9b46f88518bb07d25b2847db94d80",
+	Website:   "https://www.xn--mes358aby2apfg.site/register?code=tVXR5nul&cover=sfw",
 	Include:   []string{},
 	Exclude:   []string{"三网推荐", "避免晚高峰", "AWS", "高速专线", "："},
 	UpdatedAt: "2026-12-22",
@@ -312,6 +314,85 @@ func (g *gateway) defaultProfileKeywordsPendingApply() bool {
 // scheduleDefaultProfileReapplyLocked re-activates the managed default profile
 // when it is the current profile, enabled, and its keyword rules have changed
 // since the last applied configuration. Caller holds profileMu.
+// emptyActiveProfileConfig 是停用当前默认订阅后应用的最小配置：
+// 不包含任何订阅节点、代理组或自定义规则，流量按 DIRECT 直连。
+const emptyActiveProfileConfig = "mode: rule\nproxies: []\nproxy-groups: []\nrules://n  - MATCH,DIRECT\n"
+
+// deactivateProfileLocked 把运行中的配置切换为不含订阅内容的空白配置，并解除
+// profiles.json 中的当前订阅。仅在 state.Current 指向该 profile 且默认订阅被停用时调用。
+func (g *gateway) deactivateProfileLocked(ctx context.Context, state *profileState, profileID string) error {
+	g.networkMu.Lock()
+	defer g.networkMu.Unlock()
+	// 清理该订阅作用域的独立入口绑定，避免停用后仍残留其独立监听配置。
+	if err := g.helperJSON(ctx, http.MethodPost, "/independent/delete", map[string]any{"scope": "profile:" + profileID}, nil, 10*time.Second); err != nil {
+		return err
+	}
+	enabled, dns, err := g.dnsSettings()
+	if err != nil {
+		return err
+	}
+	var composed map[string]any
+	if err := g.helperJSON(ctx, http.MethodPost, "/config/compose", map[string]any{
+		"content":            emptyActiveProfileConfig,
+		"dnsOverrideEnabled": enabled,
+		"dns":                dns,
+		"listenerScope":      "profile:" + profileID,
+	}, &composed, 10*time.Second); err != nil {
+		return err
+	}
+	effective, ok := composed["content"].(string)
+	if !ok || strings.TrimSpace(effective) == "" {
+		return errors.New("合并用户设置后空白配置为空")
+	}
+	g.configMu.Lock()
+	defer g.configMu.Unlock()
+	if _, err := g.loadRuleState(); err != nil {
+		return err
+	}
+	previousMeta, previousMetaErr := os.ReadFile(g.config.configMetaFile)
+	meta := map[string]any{}
+	if previousMetaErr == nil {
+		if err := json.Unmarshal(previousMeta, &meta); err != nil {
+			return err
+		}
+	} else if !os.IsNotExist(previousMetaErr) {
+		return previousMetaErr
+	}
+	meta["source"], meta["sourceId"], meta["sourceName"] = "none", "", ""
+	metaBody, _ := json.MarshalIndent(meta, "", "  ")
+	if err := writeAtomicFile(g.config.configMetaFile, metaBody); err != nil {
+		return err
+	}
+	if _, err := g.syncStartupConfigWithStage(ctx, []byte(effective), nil, true); err != nil {
+		restoreFileSnapshot(g.config.configMetaFile, previousMeta, previousMetaErr == nil)
+		return err
+	}
+	state.Current = nil
+	return nil
+}
+
+// reconcileDisabledDefaultProfile 修复旧版本遗留状态：默认订阅已停用但仍是当前配置，
+// 启动时自动切换到空白配置，保证代理节点页不再显示其节点与代理组。
+func (g *gateway) reconcileDisabledDefaultProfile(ctx context.Context) {
+	g.profileMu.Lock()
+	defer g.profileMu.Unlock()
+	state, err := g.readProfiles()
+	if err != nil || state.Current == nil || *state.Current != defaultProfileID {
+		return
+	}
+	item := findProfile(&state, defaultProfileID)
+	if item == nil || !item.Disabled {
+		return
+	}
+	if err := g.deactivateProfileLocked(ctx, &state, defaultProfileID); err != nil {
+		log.Printf("停用默认订阅后清理运行配置失败: %v", err)
+		return
+	}
+	if err := g.writeProfiles(state); err != nil {
+		log.Printf("保存停用默认订阅状态失败: %v", err)
+	}
+}
+
 func (g *gateway) scheduleDefaultProfileReapplyLocked(state *profileState) bool {
 	if g.config.privilegedSocket == "" || g.config.profileDir == "" {
 		return false

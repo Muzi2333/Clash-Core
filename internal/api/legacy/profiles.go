@@ -461,7 +461,24 @@ func (g *gateway) handleProfilesAPI(w http.ResponseWriter, r *http.Request, requ
 		}
 		if item.Managed || item.Default {
 			if value, ok := patch["enabled"].(bool); ok {
-				item.Disabled = !value
+				if len(patch) != 1 {
+					writeJSON(w, http.StatusForbidden, map[string]string{"error": "默认订阅仅支持启用或停止"})
+					return true
+				}
+				if value {
+					item.Disabled = false
+				} else if !item.Disabled {
+					item.Disabled = true
+					// 停用当前正在使用的默认订阅时，必须立即切换到不含任何订阅节点的空白配置，
+					// 否则运行中的 Mihomo 仍会保留该订阅的节点与代理组。
+					if state.Current != nil && *state.Current == item.ID {
+						if err := g.deactivateProfileLocked(r.Context(), &state, item.ID); err != nil {
+							item.Disabled = false
+							writeJSON(w, http.StatusBadGateway, map[string]string{"error": "停用默认订阅失败：" + err.Error()})
+							return true
+						}
+					}
+				}
 			} else {
 				writeJSON(w, http.StatusForbidden, map[string]string{"error": "默认订阅仅支持启用或停止"})
 				return true

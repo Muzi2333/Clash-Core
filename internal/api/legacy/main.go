@@ -941,6 +941,7 @@ func (g *gateway) runStartupTasks(ctx context.Context) {
 	}
 	g.reconcileManagedTunAfterStartup(ctx)
 	if ctx.Err() == nil {
+		g.reconcileDisabledDefaultProfile(ctx)
 		g.reconcileDefaultProfileKeywords(ctx)
 	}
 	select {
