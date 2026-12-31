@@ -1,0 +1,154 @@
+//go:build android
+
+// Android 嵌入式内核（A-C4 第二阶段）：把 Mihomo 以库形态运行在应用进程内。
+//
+// 与 ClashMetaForAndroid 相同的接入方式：
+//   - TUN 通过配置 `tun: file-descriptor: N` 直接消费 VpnService.establish() 的 fd；
+//     auto-route / auto-detect-interface 必须关闭（路由由 VpnService 管理）；
+//   - 出站 socket 保护通过 `component/dialer.DefaultSocketHook` 回调 Kotlin 的
+//     VpnService.protect(fd)，防止内核自身流量被 VPN 回环捕获（防死循环的关键）；
+//   - RESTful controller 监听 127.0.0.1:9090（与 helper parseController 的默认值
+//     一致），legacy /api/status 等经 internal/mihomo Client 调用它。
+package android
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sync"
+	"syscall"
+
+	"github.com/metacubex/mihomo/component/dialer"
+	"github.com/metacubex/mihomo/hub"
+	"github.com/metacubex/mihomo/hub/executor"
+)
+
+// SocketProtector 由 Kotlin 侧实现（绑定层生成 Java 接口）：
+// Protect(fd) 内部调用 VpnService.protect(fd)，返回是否成功。
+type SocketProtector interface {
+	Protect(fd int) bool
+}
+
+// 空配置兜底：新安装尚未应用任何订阅时，内核仍可启动（仅 DIRECT，无节点）。
+const kernelFallbackConfig = "mode: rule\nproxies: []\nproxy-groups: []\nrules:\n  - MATCH,DIRECT\n"
+
+// kernelController 是嵌入式内核 RESTful controller 的固定监听地址：
+// helper 的 parseController 在 etc/config.yaml 未显式配置 external-controller
+// 时默认 127.0.0.1:9090，二者必须一致。
+const kernelController = "127.0.0.1:9090"
+
+var (
+	kernelMu      sync.Mutex
+	kernelRunning bool
+
+	protector   SocketProtector
+	protectorMu sync.RWMutex
+)
+
+func init() {
+	// 与 CMFA 相同的 socket 保护钩子：DefaultSocketHook 非 nil 时，
+	// mihomo 出站 dialer 忽略 interface-name/routing-mark 并走本回调。
+	dialer.DefaultSocketHook = func(network, address string, conn syscall.RawConn) error {
+		protectorMu.RLock()
+		p := protector
+		protectorMu.RUnlock()
+		var hookErr error
+		if err := conn.Control(func(fd uintptr) {
+			switch {
+			case p == nil:
+				hookErr = fmt.Errorf("未注册 SocketProtector，拒绝未保护的出站连接 %s:%s", network, address)
+			case !p.Protect(int(fd)):
+				hookErr = fmt.Errorf("VpnService.protect 失败 %s:%s", network, address)
+			}
+		}); err != nil {
+			return err
+		}
+		return hookErr
+	}
+}
+
+// SetSocketProtector 注册 Kotlin 的 VpnService 保护回调（VPN 断开后置 nil）。
+func SetSocketProtector(p SocketProtector) {
+	protectorMu.Lock()
+	protector = p
+	protectorMu.Unlock()
+}
+
+// KernelRunning 报告嵌入式内核是否处于启动状态。
+func KernelRunning() bool {
+	kernelMu.Lock()
+	defer kernelMu.Unlock()
+	return kernelRunning
+}
+
+// StartKernel 以库形态启动 Mihomo：解析 managed config（etc/config.yaml，
+// 不存在时写入空配置兜底），注入 VpnService fd 后应用配置并启动 controller。
+func StartKernel(configPath string, fd, mtu int) error {
+	kernelMu.Lock()
+	defer kernelMu.Unlock()
+	if kernelRunning {
+		return errors.New("内核已在运行，请先停止再重新启动")
+	}
+	if fd < 0 {
+		return errors.New("VpnService 未注入 tun fd，无法启动内核")
+	}
+	if configPath == "" {
+		paths := Current().Paths()
+		configPath = filepath.Join(paths.ConfigDir, "config.yaml")
+	}
+	if _, err := os.Stat(configPath); err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("读取内核配置失败: %w", err)
+		}
+		if err := os.MkdirAll(filepath.Dir(configPath), 0o700); err != nil {
+			return fmt.Errorf("创建配置目录失败: %w", err)
+		}
+		if err := os.WriteFile(configPath, []byte(kernelFallbackConfig), 0o600); err != nil {
+			return fmt.Errorf("写入兜底配置失败: %w", err)
+		}
+	}
+	raw, err := os.ReadFile(configPath)
+	if err != nil {
+		return fmt.Errorf("读取内核配置失败: %w", err)
+	}
+	cfg, err := executor.ParseWithBytes(raw)
+	if err != nil {
+		return fmt.Errorf("解析内核配置失败: %w", err)
+	}
+
+	// TUN：消费 VpnService fd；路由由 VpnService.Builder 管理，关闭 auto-route。
+	tun := &cfg.General.Tun
+	tun.Enable = true
+	tun.FileDescriptor = fd
+	tun.AutoRoute = false
+	tun.AutoDetectInterface = false
+	if tun.MTU == 0 && mtu > 0 {
+		tun.MTU = uint32(mtu)
+	}
+	// GSO 在 Android tun fd 上未验证，保持关闭避免兼容性问题。
+	tun.GSO = false
+
+	// controller：配置未显式指定时使用固定本机地址（与 helper 默认一致），
+	// secret 沿用配置中的值（loopback only）。
+	if cfg.Controller.ExternalController == "" {
+		cfg.Controller.ExternalController = kernelController
+	}
+
+	hub.ApplyConfig(cfg)
+	kernelRunning = true
+	return nil
+}
+
+// StopKernel 停止内核：清理全部 listener（含 TUN）与 provider；controller
+// 服务保留（未运行时 /api/status 报连接失败属正常语义）。
+func StopKernel() error {
+	kernelMu.Lock()
+	defer kernelMu.Unlock()
+	if !kernelRunning {
+		return nil
+	}
+	executor.Shutdown()
+	kernelRunning = false
+	return nil
+}
