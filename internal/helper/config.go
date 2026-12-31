@@ -17,6 +17,10 @@ import (
 )
 
 func (h *Server) validateConfig(ctx context.Context, candidate, target string) error {
+	if h.kernel != nil {
+		// 嵌入式内核（Android）：禁止 exec 外部二进制，用进程内 Mihomo 库校验。
+		return h.kernel.Validate(ctx, candidate)
+	}
 	proc := h.primary()
 	binary := h.config.managedCore
 	dir := filepath.Dir(target)
