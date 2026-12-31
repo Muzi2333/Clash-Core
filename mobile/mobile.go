@@ -22,7 +22,6 @@ import (
 	"github.com/Muzi2333/clash-core/internal/api/legacy"
 	"github.com/Muzi2333/clash-core/internal/platform"
 	"github.com/Muzi2333/clash-core/internal/version"
-	_ "github.com/Muzi2333/clash-core/platform/android"
 	androidplatform "github.com/Muzi2333/clash-core/platform/android"
 )
 
@@ -98,17 +97,17 @@ func PathsJSON() string {
 }
 
 // StartWeb 在 Android 应用进程内启动本机回环 HTTP 服务，供 WebView 加载共享 SPA。
-// 重复调用返回 nil（幂等）；listen 建议 "127.0.0.1:0" 由系统分配端口后通过
-// ListenAddr 获取实际地址（PoC 阶段可固定 127.0.0.1:17890）。
-func StartWeb(listen, publicDir string) error {
+// 重复调用直接返回当前监听地址（幂等）；listen 传入 "127.0.0.1:0" 时由系统分配端口，
+// 返回值即实际监听地址（如 "127.0.0.1:17890"），Kotlin 侧据此加载 WebView。
+func StartWeb(listen, publicDir string) (string, error) {
 	serverMu.Lock()
 	defer serverMu.Unlock()
 	if server != nil {
-		return nil
+		return listenAddr, nil
 	}
 	adapter, err := platform.Current()
 	if err != nil {
-		return err
+		return "", err
 	}
 	if listen == "" {
 		listen = "127.0.0.1:17890"
@@ -121,15 +120,15 @@ func StartWeb(listen, publicDir string) error {
 		publicDir = filepath.Join(paths.AppDir, "public")
 	}
 	if err := os.MkdirAll(paths.ConfigDir, 0o700); err != nil {
-		return fmt.Errorf("创建配置目录失败: %w", err)
+		return "", fmt.Errorf("创建配置目录失败: %w", err)
 	}
 	if err := os.MkdirAll(paths.StateDir, 0o700); err != nil {
-		return fmt.Errorf("创建状态目录失败: %w", err)
+		return "", fmt.Errorf("创建状态目录失败: %w", err)
 	}
 
 	ln, err := net.Listen("tcp", listen)
 	if err != nil {
-		return fmt.Errorf("监听 %s 失败: %w", listen, err)
+		return "", fmt.Errorf("监听 %s 失败: %w", listen, err)
 	}
 	caps := adapter.Capabilities()
 	gw := legacy.New(legacy.Options{
@@ -175,7 +174,7 @@ func StartWeb(listen, publicDir string) error {
 		}
 		serverMu.Unlock()
 	}()
-	return nil
+	return listenAddr, nil
 }
 
 // StopWeb 停止本机 HTTP 服务并释放监听端口。
