@@ -586,7 +586,7 @@ func (g *gateway) reconcileManagedTunAfterStartup(ctx context.Context) {
 		log.Printf("启动时确认 TUN 失败，保留开启设置: %v", err)
 		return
 	}
-	if err := g.waitVerifiedTun(ctx, true, 3*time.Second); err != nil {
+	if err := g.waitVerifiedTun(ctx, true, 15*time.Second); err != nil {
 		log.Printf("启动时确认 TUN 网卡失败，保留开启设置: %v", err)
 		return
 	}
@@ -819,7 +819,7 @@ func (g *gateway) updateTun(w http.ResponseWriter, r *http.Request) {
 	// protocol; the state endpoint still reports an unverified interface as unknown.
 	if _, ownsCore := prepared["managed"].(bool); ownsCore && err == nil && !offline {
 		setStage("verify-runtime")
-		err = g.waitVerifiedTun(r.Context(), *input.Enabled, 3*time.Second, previousDevice)
+		err = g.waitVerifiedTun(r.Context(), *input.Enabled, 20*time.Second, previousDevice)
 	}
 	if err != nil {
 		setStage("rollback")
@@ -1135,7 +1135,7 @@ func (g *gateway) updateNetworkSettings(w http.ResponseWriter, r *http.Request) 
 	if _, available := prepared["tunEnabled"].(bool); available && err == nil && activation["method"] != "saved-only" {
 		target, _ := prepared["tunEnabled"].(bool)
 		if target || changesTun {
-			err = g.waitVerifiedTun(r.Context(), target, 3*time.Second, previousDevice)
+			err = g.waitVerifiedTun(r.Context(), target, 15*time.Second, previousDevice)
 		}
 	}
 	if err != nil {

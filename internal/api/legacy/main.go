@@ -583,7 +583,7 @@ func (g *gateway) saveAndApplyConfig(ctx context.Context, raw []byte) error {
 	}
 	applyDuration := time.Since(applyStarted).Milliseconds()
 	if configyaml.TunEnabled(raw) {
-		if err := g.waitVerifiedTun(ctx, true, 3*time.Second); err != nil {
+		if err := g.waitVerifiedTun(ctx, true, 15*time.Second); err != nil {
 			return errors.Join(err, restoreRuntimeConfigWithClient(client, previous))
 		}
 	}
@@ -729,7 +729,7 @@ func (g *gateway) syncStartupConfigWithStage(ctx context.Context, raw []byte, st
 	}
 	if _, declared := syncResult["tunEnabled"].(bool); declared && (syncResult["tunEnabled"] == true || syncResult["previousTunEnabled"] == true) {
 		expected, _ := syncResult["tunEnabled"].(bool)
-		if err := g.waitVerifiedTun(ctx, expected, 3*time.Second, previousDevice); err != nil {
+		if err := g.waitVerifiedTun(ctx, expected, 15*time.Second, previousDevice); err != nil {
 			return nil, rollback(err, true)
 		}
 	}

@@ -58,7 +58,9 @@ func (g *gateway) inspectRuntimeTun(ctx context.Context, device string) (tunInte
 	if device == "" {
 		return state, fmt.Errorf("Mihomo 未返回 TUN 网卡名称，无法确认网卡")
 	}
-	err := g.helperJSON(ctx, http.MethodGet, "/network/tun/interface?device="+url.QueryEscape(device), nil, &state, 2*time.Second)
+	probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	err := g.helperJSON(probeCtx, http.MethodGet, "/network/tun/interface?device="+url.QueryEscape(device), nil, &state, 5*time.Second)
 	return state, err
 }
 func (g *gateway) waitVerifiedTun(ctx context.Context, enabled bool, timeout time.Duration, deviceHint ...string) error {

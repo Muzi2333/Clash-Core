@@ -203,7 +203,7 @@ func (t *tunAdapter) Inspect(name string) platform.TunState {
 	for attempt := 0; attempt < 3; attempt++ {
 		words := make([]uint64, (int(size)+7)/8)
 		addr := (*windows.IpAdapterAddresses)(unsafe.Pointer(&words[0]))
-		err := windows.GetAdaptersAddresses(windows.AF_UNSPEC, windows.GAA_FLAG_INCLUDE_ALL_INTERFACES, 0, addr, &size)
+		err := windows.GetAdaptersAddresses(windows.AF_UNSPEC, windows.GAA_FLAG_INCLUDE_ALL_INTERFACES|windows.GAA_FLAG_SKIP_ANYCAST|windows.GAA_FLAG_SKIP_MULTICAST|windows.GAA_FLAG_SKIP_DNS_SERVER, 0, addr, &size)
 		if err == windows.ERROR_BUFFER_OVERFLOW {
 			continue
 		}

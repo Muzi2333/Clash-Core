@@ -332,6 +332,19 @@ func (h *Server) startManaged() (*processInfo, error) {
 	exited := make(chan error, 1)
 	go func() {
 		err := cmd.Wait()
+		// 先唤醒等待启动结果的调用方，避免它在持有 h.mu 时等待超时。
+		exited <- err
+		// 只有仍属于当前托管进程的退出才视为异常退出；重启/停止时旧进程
+		// 的 watcher 退出不得覆盖新进程的 bootstrap 状态，也不得删除新 PID 文件。
+		h.mu.Lock()
+		stillCurrent := h.managed == cmd.Process
+		if stillCurrent {
+			h.managed = nil
+		}
+		h.mu.Unlock()
+		if !stillCurrent {
+			return
+		}
 		// 较旧进程不得删除替代者的 PID 文件。
 		if body, readErr := os.ReadFile(h.config.managedPID); readErr == nil && strings.TrimSpace(string(body)) == strconv.Itoa(cmd.Process.Pid) {
 			_ = os.Remove(h.config.managedPID)
@@ -344,7 +357,6 @@ func (h *Server) startManaged() (*processInfo, error) {
 				"error":   fmt.Sprintf("托管内核进程 %d 已退出：%v", cmd.Process.Pid, err),
 			})
 		}
-		exited <- err
 	}()
 	raw, _ := os.ReadFile(configPath)
 	controller, secret, _ := parseController(string(raw))
@@ -501,5 +513,15 @@ func (h *Server) restartManaged(ctx context.Context) (map[string]any, error) {
 	if err != nil {
 		return nil, fmt.Errorf("重启 Manager 托管 Mihomo Core 失败: %w", err)
 	}
+	delivery := "bundled"
+	if snap := h.bootstrapSnapshot(); snap["delivery"] != nil {
+		if value, ok := snap["delivery"].(string); ok && value != "" {
+			delivery = value
+		}
+	}
+	h.setBootstrap(map[string]any{
+		"state": "ready", "mode": "managed", "message": "Manager 托管 Mihomo Core 已运行", "progress": 100,
+		"pid": restarted.PID, "binaryPath": h.config.managedCore, "configPath": h.config.managedConfig, "delivery": delivery,
+	})
 	return map[string]any{"ok": true, "mode": "managed", "pid": restarted.PID}, nil
 }
