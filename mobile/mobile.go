@@ -1,0 +1,200 @@
+//go:build android
+
+// Package mobile 提供 gomobile bind 可用的最小 Android 桥接 API（S-A1 PoC 骨架）。
+//
+// 目标：在 Kotlin 侧通过自动生成绑定完成 ① 查询平台能力与数据目录、② 注入
+// VpnService fd、③ 启动本机回环 HTTP 服务供 WebView 加载共享 SPA。
+// A-C4 阶段将把 StartWeb 与 cmd/clash-core 的网关装配逻辑统一，避免重复维护。
+package mobile
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/Muzi2333/clash-core/internal/api"
+	"github.com/Muzi2333/clash-core/internal/api/legacy"
+	"github.com/Muzi2333/clash-core/internal/platform"
+	"github.com/Muzi2333/clash-core/internal/version"
+	_ "github.com/Muzi2333/clash-core/platform/android"
+	androidplatform "github.com/Muzi2333/clash-core/platform/android"
+)
+
+var (
+	serverMu   sync.Mutex
+	server     *http.Server
+	listenAddr string
+)
+
+// Version 返回 Core 版本号（用于 Kotlin 侧与 App 版本同步核对）。
+func Version() string { return version.Get() }
+
+// SetFilesDir 把 Kotlin 的 Context.filesDir 注入 Go 进程环境，确保
+// platform/android.Paths() 指向应用私有目录（gomobile 无法直接读 Java System.getProperty）。
+func SetFilesDir(dir string) {
+	if dir != "" {
+		_ = os.Setenv("CORE_FILES_DIR", dir)
+	}
+}
+
+// SetVpnFd 注入 VpnService.Builder.establish() 所得 fd 与 MTU；fd < 0 表示断开。
+func SetVpnFd(fd, mtu int) { androidplatform.SetVpnFd(fd, mtu) }
+
+// ClearVpnFd 断开 VPN 时清除 fd。
+func ClearVpnFd() { androidplatform.ClearVpnFd() }
+
+// VpnFd 返回当前 tun fd（未注入时为 -1）。
+func VpnFd() int {
+	fd, _ := androidplatform.VpnFd()
+	return fd
+}
+
+// VpnMtu 返回当前 tun MTU（未注入时为 0）。
+func VpnMtu() int {
+	_, mtu := androidplatform.VpnFd()
+	return mtu
+}
+
+// CapabilitiesJSON 返回 /api/runtime 使用的能力字段表 JSON。
+func CapabilitiesJSON() string {
+	adapter, err := platform.Current()
+	if err != nil {
+		return "{}"
+	}
+	caps := adapter.Capabilities()
+	fields := map[string]bool{
+		"appIcons":                  caps.AppIcons,
+		"appUpdates":                caps.AppUpdates,
+		"hostProxyEnvironment":      caps.HostProxyEnvironment,
+		"nativeFolderAuthorization": caps.FolderAuth,
+		"externalCore":              caps.ExternalCore,
+		"tun":                       caps.Tun,
+		"bypassRouter":              caps.BypassRouter,
+		"installedApps":             caps.InstalledApps,
+		"foreground":                caps.Foreground,
+		"autoStart":                 caps.AutoStart,
+		"deepLink":                  caps.DeepLink,
+		"proxyAuth":                 caps.ProxyAuth,
+		"uiLanguage":                caps.UILanguage,
+	}
+	body, _ := json.Marshal(fields)
+	return string(body)
+}
+
+// PathsJSON 返回 Android 平台数据目录布局 JSON（filesDir/etc、filesDir/var 等）。
+func PathsJSON() string {
+	adapter, err := platform.Current()
+	if err != nil {
+		return "{}"
+	}
+	body, _ := json.Marshal(adapter.Paths())
+	return string(body)
+}
+
+// StartWeb 在 Android 应用进程内启动本机回环 HTTP 服务，供 WebView 加载共享 SPA。
+// 重复调用返回 nil（幂等）；listen 建议 "127.0.0.1:0" 由系统分配端口后通过
+// ListenAddr 获取实际地址（PoC 阶段可固定 127.0.0.1:17890）。
+func StartWeb(listen, publicDir string) error {
+	serverMu.Lock()
+	defer serverMu.Unlock()
+	if server != nil {
+		return nil
+	}
+	adapter, err := platform.Current()
+	if err != nil {
+		return err
+	}
+	if listen == "" {
+		listen = "127.0.0.1:17890"
+	}
+	paths := adapter.Paths()
+	if publicDir == "" {
+		publicDir = os.Getenv("CORE_PUBLIC_DIR")
+	}
+	if publicDir == "" {
+		publicDir = filepath.Join(paths.AppDir, "public")
+	}
+	if err := os.MkdirAll(paths.ConfigDir, 0o700); err != nil {
+		return fmt.Errorf("创建配置目录失败: %w", err)
+	}
+	if err := os.MkdirAll(paths.StateDir, 0o700); err != nil {
+		return fmt.Errorf("创建状态目录失败: %w", err)
+	}
+
+	ln, err := net.Listen("tcp", listen)
+	if err != nil {
+		return fmt.Errorf("监听 %s 失败: %w", listen, err)
+	}
+	caps := adapter.Capabilities()
+	gw := legacy.New(legacy.Options{
+		Platform:        string(platform.Android),
+		ConfigDir:       paths.ConfigDir,
+		StateDir:        paths.StateDir,
+		PublicDir:       publicDir,
+		ListenAddr:      ln.Addr().String(),
+		AuthUser:        "admin",
+		LocalTrusted:    true,
+		PrivilegedSocket: "",
+		ReleaseRepo:     os.Getenv("CORE_RELEASE_REPO"),
+		Capabilities: map[string]bool{
+			"appIcons":                  caps.AppIcons,
+			"appUpdates":                caps.AppUpdates,
+			"hostProxyEnvironment":      caps.HostProxyEnvironment,
+			"nativeFolderAuthorization": caps.FolderAuth,
+			"externalCore":              caps.ExternalCore,
+			"tun":                       caps.Tun,
+			"bypassRouter":              caps.BypassRouter,
+			"installedApps":             caps.InstalledApps,
+			"foreground":                caps.Foreground,
+			"autoStart":                 caps.AutoStart,
+			"deepLink":                  caps.DeepLink,
+			"proxyAuth":                 caps.ProxyAuth,
+			"uiLanguage":                caps.UILanguage,
+		},
+	})
+	handler := api.New(api.Deps{Platform: adapter, Legacy: gw.Handler()}).Handler()
+	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
+	server = srv
+	listenAddr = ln.Addr().String()
+	bg, cancel := context.WithCancel(context.Background())
+	gw.Start(bg)
+	go func() {
+		_ = srv.Serve(ln)
+		cancel()
+		gw.Shutdown(context.Background())
+		serverMu.Lock()
+		if server == srv {
+			server = nil
+			listenAddr = ""
+		}
+		serverMu.Unlock()
+	}()
+	return nil
+}
+
+// StopWeb 停止本机 HTTP 服务并释放监听端口。
+func StopWeb() error {
+	serverMu.Lock()
+	srv := server
+	server = nil
+	serverMu.Unlock()
+	if srv == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	return srv.Shutdown(ctx)
+}
+
+// ListenAddr 返回当前 HTTP 服务实际监听地址，未启动时返回空串。
+func ListenAddr() string {
+	serverMu.Lock()
+	defer serverMu.Unlock()
+	return listenAddr
+}

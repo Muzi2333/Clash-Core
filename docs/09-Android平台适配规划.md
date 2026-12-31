@@ -1,7 +1,7 @@
 # 09 — Android 平台适配规划（可执行版）
 
 > 状态：规划定稿（P2 Android 启动前）
-> 基线版本：Clash-App `v0.1.8`（GitHub Latest）/ Clash-Core `v0.1.0-dev.16`（Pre-release），`Clash-App/build/core.lock` 已锁定 Core `e1195bb`
+> 基线版本：Clash-App `v0.1.9`（GitHub Latest）/ Clash-Core `v0.1.9`，`Clash-App/build/core.lock` 锁定同号 Core；两仓后续严格同号发版（见 `04-命名与构建发布规范.md` §3.4）
 > 适用范围：共享 Vue 3 SPA（`Clash-App/ui`）+ Core Go 能力平台（`Clash-Core`）+ 待建 Android 壳（`Clash-App/platforms/android`）
 > 上位文档：`00-总览与路线图.md`（路线/能力矩阵）、`02-Clash-App-设计文档.md`（分层/壳设计）、`03-UI统一样式保障方案.md`（样式门禁）、`05-实施计划与里程碑.md`（门控/WBS/测验清单）
 > 同步约定：本文档在 `Clash-Next/`、`Clash-App/docs/`、`Clash-Core/docs/` 三处保持一致，改一份必须同步三份。
@@ -22,7 +22,13 @@
 - 不实现 macOS/iOS、旁路由（nftables/Redir/TProxy）、桌面托盘/自启、Windows 注册表与 NSIS 逻辑。
 - 不做 Android 系统级分应用的 VPN 规则精细化分流（首版按 `QUERY_ALL_PACKAGES` 可选能力预留，默认关闭）。
 
-### 1.3 前置门控与 P2 启动顺序
+### 1.3 版本同步规则（与 Core/App 发布一致）
+
+- `Clash-Core/VERSION`、`Clash-App/VERSION`、Core `internal/version.DefaultVersion`、App `build/core.lock:CORE_VERSION` 必须保持同一 SemVer；Android 壳版本跟随 `Clash-App/VERSION`，不得单独发号。
+- 发版顺序：Core `vX.Y.Z` → `build/bump-core.sh vX.Y.Z` → App `vX.Y.Z`；双仓 CI 门禁 `build/check-version-sync.sh` 与 Core `release.yml` 校验同号，详见 `04-命名与构建发布规范.md` §3.4。
+- S-A1 PoC 与本地开发构建可使用 `-dev` 后缀，但进入任何 GitHub Release 前必须与 Core 同号。
+
+### 1.4 前置门控与 P2 启动顺序
 
 沿用 `05-实施计划与里程碑.md` §2 / §9：
 
@@ -112,15 +118,15 @@ P1 Windows 已关门（v0.1.8 / Core dev.16，无 P0/P1）
 |---|---|---|
 | `tun` | `true` | 通过 `VpnService.Builder` 建立 fd 并注入 Mihomo Tun |
 | `bypassRouter` | `false` | 无旁路由/nftables 场景，隐藏 BypassPage |
-| `installedApps` | `false`（首版）/ `true`（分流增强） | `QUERY_ALL_PACKAGES` 受 Play 政策限制，首版默认关闭 |
+| `installedApps` | `true`（能力声明与 01 §5.3 一致；运行时按权限降级） | `QUERY_ALL_PACKAGES` 受 Play 政策限制，无权限时页面提示并隐藏应用列表，不视为故障 |
 | `externalCore` | `false` | Core 嵌入 APK，不允许替换外部内核二进制 |
 | `proxyAuth` | `true` | 代理认证为纯配置能力，沿用 |
 | `hostProxyEnvironment` | `false` | 不写系统 HTTP 代理注册表/env；VPN 模式为主 |
-| `appIcons` | `false` | 桌面图标能力不适用 |
+| `appIcons` | `true` | Android 自适应图标；与 01 §5.3 / `internal/platform/spi.go` 能力矩阵一致 |
 | `appUpdates` | `true` | APK/AAB 应用内更新通道（与 Windows Tauri、fnOS 应用中心并列） |
 | `nativeFolderAuthorization` | `false` | 以 SAF 文件选择器替代桌面目录授权 |
 | `foreground` | `true` | ForegroundService 常驻通知，显示连接状态/节点/流量 |
-| `autoStart` | `false` | VPN 模式受 Android 限制不可静默自连；仅「仅代理模式」可评估 `BOOT_COMPLETED` |
+| `autoStart` | `true`（仅代理模式） | 与 01 §5.3 一致；VPN 模式受 Android 限制不可静默自连，UI 明确标注限制；`BOOT_COMPLETED` 仅作用于仅代理模式 |
 | `deepLink` | `true` | `clash://` 接入 `AndroidManifest.xml` intent-filter |
 | `uiLanguage` | `true` | 沿用 SPA 双语与跟随系统主题 |
 
@@ -209,7 +215,7 @@ P1 Windows 已关门（v0.1.8 / Core dev.16，无 P0/P1）
 |---|---|---|
 | 更新分发渠道 | GitHub Release APK vs 自建 APK 仓库 vs 应用商店 | 首版沿用 GitHub Release + `release_catalog.go` 归类；通过 `REQUEST_INSTALL_PACKAGES` + FileProvider 安装；上架时切商店更新通道，关闭自装 |
 | Core 嵌入形态 | 方案 A gomobile AAR vs 方案 B 本地端口 | S-A1 PoC 后定；以方案 B 起手保证 SPA 零改造，AAR 作为性能优化项 |
-| 按应用分流 | 是否申请 `QUERY_ALL_PACKAGES` | 首版关闭；确有需求时做独立「应用分流」页及 Play 声明，避免上架被拒 |
+| 按应用分流 | 是否申请 `QUERY_ALL_PACKAGES` | 能力位与 `01`/`spi.go` 保持一致声明 `true`；GitHub 分发版可申请权限并提供独立「应用分流」页，Play 上架版按政策降级隐藏列表并给出提示 |
 | 局部原生化 | WebView 是否局部改 Compose | 仅在移动端实测长列表/手势不可接受时，对代理节点/连接页做局部 Compose 化，其余仍复用 SPA |
 | 后台保活 | 前台服务 `foregroundServiceType` 选型 | `specialUse`（或 `dataSync`）按 Android 14+ 要求声明，配合电池优化白名单引导 |
 | 崩溃/诊断 | 是否引入崩溃上报 | P2 可先本地崩溃日志 + 用户手动导出，避免隐私合规复杂度 |

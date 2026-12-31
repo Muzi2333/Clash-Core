@@ -38,6 +38,12 @@ jobs:
             echo "::error::无法解析发布版本（请传 workflow_dispatch 的 version 输入或打 v* tag）"
             exit 1
           fi
+          # 版本同步规则：发布号必须与仓库 VERSION 文件（及 internal/version.DefaultVersion）一致
+          FILE_VERSION="$(tr -d '[:space:]' < VERSION)"
+          if [ "$FILE_VERSION" != "$VERSION" ]; then
+            echo "::error::版本不同步：发布版本 ${VERSION} 与 Clash-Core/VERSION (${FILE_VERSION}) 不一致；请先同步两仓 VERSION 与 Core DefaultVersion"
+            exit 1
+          fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           case "$VERSION" in
             *-*) echo "prerelease=true" >> "$GITHUB_OUTPUT" ;;
