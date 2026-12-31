@@ -321,7 +321,7 @@ func (g *gateway) defaultProfileKeywordsPendingApply() bool {
 // since the last applied configuration. Caller holds profileMu.
 // emptyActiveProfileConfig 是停用当前默认订阅后应用的最小配置：
 // 不包含任何订阅节点、代理组或自定义规则，流量按 DIRECT 直连。
-const emptyActiveProfileConfig = "mode: rule\nproxies: []\nproxy-groups: []\nrules://n  - MATCH,DIRECT\n"
+const emptyActiveProfileConfig = "mode: rule\nproxies: []\nproxy-groups: []\nrules:\n  - MATCH,DIRECT\n"
 
 // deactivateProfileLocked 把运行中的配置切换为不含订阅内容的空白配置，并解除
 // profiles.json 中的当前订阅。仅在 state.Current 指向该 profile 且默认订阅被停用时调用。

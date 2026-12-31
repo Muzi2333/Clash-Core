@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 func newDefaultSubscriptionTestGateway(t *testing.T) *gateway {
@@ -92,5 +94,20 @@ func TestDefaultSubscriptionKeywordsReachSequenceEditor(t *testing.T) {
 	proxies := payload.Sequences["proxies"]
 	if !strings.Contains(proxies, "exclude:") || !strings.Contains(proxies, "三网推荐") {
 		t.Fatalf("default keywords missing from proxies editor data: %s", proxies)
+	}
+}
+
+func TestEmptyActiveProfileConfigIsValidYAML(t *testing.T) {
+	var doc struct {
+		Mode        string   `yaml:"mode"`
+		Proxies     []any    `yaml:"proxies"`
+		ProxyGroups []any    `yaml:"proxy-groups"`
+		Rules       []string `yaml:"rules"`
+	}
+	if err := yaml.Unmarshal([]byte(emptyActiveProfileConfig), &doc); err != nil {
+		t.Fatalf("empty active profile config is not valid YAML: %v\n%s", err, emptyActiveProfileConfig)
+	}
+	if doc.Mode != "rule" || len(doc.Proxies) != 0 || len(doc.ProxyGroups) != 0 || len(doc.Rules) != 1 || doc.Rules[0] != "MATCH,DIRECT" {
+		t.Fatalf("unexpected empty active profile config: %+v", doc)
 	}
 }
