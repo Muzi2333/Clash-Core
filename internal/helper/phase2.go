@@ -415,6 +415,11 @@ func (h *Server) stopReconcile() {
 }
 
 func (h *Server) reconcileOnce() {
+	if h.kernel != nil {
+		// 嵌入式内核（Android）状态由宿主（VpnService 生命周期）管理，
+		// reconcile 不介入，避免覆盖嵌入式启动状态。
+		return
+	}
 	proc := h.managedProcess()
 	mode := h.readMode()
 	snapshot := h.reconcileBootstrap(proc, mode)
