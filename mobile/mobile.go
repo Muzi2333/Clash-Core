@@ -46,6 +46,38 @@ func SetFilesDir(dir string) {
 // SetVpnFd 注入 VpnService.Builder.establish() 所得 fd 与 MTU；fd < 0 表示断开。
 func SetVpnFd(fd, mtu int) { androidplatform.SetVpnFd(fd, mtu) }
 
+// SocketProtector 由 Kotlin 实现：Protect(fd) 内部调用 VpnService.protect(fd)。
+// 命名接口（非 alias）以便 gomobile 生成对应的 Java 接口；方法集与
+// platform/android 的实现接口一致，可直接互传。
+type SocketProtector interface {
+	Protect(fd int) bool
+}
+
+// SetSocketProtector 注册出站 socket 保护回调（VPN 断开后传 nil）。
+func SetSocketProtector(p SocketProtector) {
+	if p == nil {
+		androidplatform.SetSocketProtector(nil)
+		return
+	}
+	androidplatform.SetSocketProtector(p)
+}
+
+// ClearSocketProtector 清除保护回调（gomobile 生成的 Java 参数不可为 null，
+// Kotlin 断开 VPN 时调用本方法清空）。
+func ClearSocketProtector() { androidplatform.SetSocketProtector(nil) }
+
+// StartCore 以库形态启动嵌入式 Mihomo 内核（消费已注入的 tun fd）。
+// configPath 传 etc/config.yaml；不存在时由 Go 侧写入空配置兜底。
+func StartCore(configPath string, fd, mtu int) error {
+	return androidplatform.StartKernel(configPath, fd, mtu)
+}
+
+// StopKernel 停止嵌入式内核并释放 TUN/listener。
+func StopKernel() error { return androidplatform.StopKernel() }
+
+// KernelRunning 报告嵌入式内核是否在运行。
+func KernelRunning() bool { return androidplatform.KernelRunning() }
+
 // ClearVpnFd 断开 VPN 时清除 fd。
 func ClearVpnFd() { androidplatform.ClearVpnFd() }
 
