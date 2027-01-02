@@ -81,6 +81,23 @@ func (h *Server) readPath(input string) (map[string]any, error) {
 }
 
 func (h *Server) activeRaw() (map[string]any, error) {
+	if h.kernel != nil {
+		// Android Mihomo is embedded in the app process and has no processInfo
+		// (PID/command line) for primary() to discover. Its startup config is the
+		// managed config under filesDir/etc, whether the VPN service is running or not.
+		if err := h.ensureManagedConfig(); err != nil {
+			return nil, fmt.Errorf("无法准备 Mihomo 启动配置 %s: %w", h.config.managedConfig, err)
+		}
+		body, err := os.ReadFile(h.config.managedConfig)
+		if err != nil {
+			return nil, fmt.Errorf("无法读取 Mihomo 启动配置 %s: %w", h.config.managedConfig, err)
+		}
+		return map[string]any{
+			"content": string(body),
+			"path":    h.config.managedConfig,
+			"mode":    "managed",
+		}, nil
+	}
 	return readProcessConfig(h.primary())
 }
 
@@ -153,7 +170,7 @@ func readVersion(binary string) string {
 // EADDRINUSE；此时冲突检测无意义，会把自己误报成「端口被占用」。因此只有
 // 托管进程不存在（未启动或已退出）时才做该探测。
 func (h *Server) managedPortConflict() error {
-	if h.readMode() == "external" {
+	if h.kernel != nil || h.readMode() == "external" {
 		return nil
 	}
 	if proc := h.managedProcess(); proc != nil {
@@ -173,6 +190,15 @@ func (h *Server) reconcileBootstrap(managedProc *processInfo, mode string) map[s
 	snapshot := h.bootstrapSnapshot()
 	if snapshot == nil {
 		snapshot = map[string]any{}
+	}
+	if h.kernel != nil {
+		// Android Mihomo lives in-process and has no PID or executable path. Its SPI
+		// Running state is authoritative; never classify a responding embedded
+		// controller as an unrelated external process.
+		if h.kernel.Running() {
+			return map[string]any{"state": "ready", "mode": "embedded", "message": "嵌入式内核已启动", "progress": 100}
+		}
+		return map[string]any{"state": "stopped", "mode": "embedded", "message": "VPN 未连接，嵌入式内核尚未启动", "progress": 0}
 	}
 	state, _ := snapshot["state"].(string)
 	if state != "ready" || mode == "external" || managedProc != nil {
@@ -201,11 +227,19 @@ func (h *Server) systemStatus(ctx context.Context) (map[string]any, error) {
 		elevated = true
 	}
 	bootstrap := h.reconcileBootstrap(managedProc, mode)
+	managedRunning := managedProc != nil
+	running := proc != nil
+	canRestartService := managedProc != nil
+	if h.kernel != nil {
+		managedRunning = h.kernel.Running()
+		running = managedRunning
+		canRestartService = managedRunning
+	}
 	result := map[string]any{
 		"privileged": elevated, "available": true, "mode": mode, "coreMode": mode,
 		"effectiveMode": h.effectiveMode(),
-		"bootstrap":     bootstrap, "canRestartService": managedProc != nil, "managedMixedPort": 7890,
-		"running": proc != nil, "managedRunning": managedProc != nil,
+		"bootstrap":     bootstrap, "canRestartService": canRestartService, "managedMixedPort": 7890,
+		"running": running, "managedRunning": managedRunning,
 	}
 	if run, err := h.loadRunIntent(); err == nil {
 		result["coreRunIntent"] = run

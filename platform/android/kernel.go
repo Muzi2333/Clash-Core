@@ -14,8 +14,8 @@ package android
 import (
 	"context"
 	"errors"
-	stdlog "log"
 	"fmt"
+	stdlog "log"
 	"os"
 	"path/filepath"
 	"runtime/debug"
@@ -27,6 +27,7 @@ import (
 	"github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/hub"
 	"github.com/metacubex/mihomo/hub/executor"
+	"github.com/metacubex/mihomo/tunnel"
 )
 
 // SocketProtector 由 Kotlin 侧实现（绑定层生成 Java 接口）：
@@ -101,6 +102,22 @@ func StopEmbeddedKernel(_ context.Context) error { return StopKernel() }
 
 // EmbeddedKernelRunning 报告内核运行状态（helper.KernelControl 实现）。
 func EmbeddedKernelRunning() bool { return KernelRunning() }
+
+// SetEmbeddedMode 在运行中的进程内 Mihomo 中切换模式，绕过 Android cmfa
+// 构建禁用的 Controller PATCH /configs 路由。kernelMu 保证切换与启动/停止串行。
+func SetEmbeddedMode(mode string) error {
+	kernelMu.Lock()
+	defer kernelMu.Unlock()
+	if !kernelRunning {
+		return errors.New("嵌入式内核尚未运行")
+	}
+	var next tunnel.TunnelMode
+	if err := next.UnmarshalText([]byte(mode)); err != nil {
+		return fmt.Errorf("不支持的运行模式 %q", mode)
+	}
+	tunnel.SetMode(next)
+	return nil
+}
 
 // ValidateEmbeddedKernel 用进程内 Mihomo 库校验配置文件（helper.KernelControl 实现，
 // 替代外部内核 `mihomo -t`——Android 禁止执行应用数据目录二进制）。

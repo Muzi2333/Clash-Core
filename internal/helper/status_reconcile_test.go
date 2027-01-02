@@ -61,6 +61,54 @@ func TestReconcileBootstrapStaleReady(t *testing.T) {
 	}
 }
 
+func TestEmbeddedKernelStatusUsesInProcessState(t *testing.T) {
+	kernel := &fakeKernelControl{running: true}
+	h := newEmbeddedKernelServer(t, kernel)
+	h.setBootstrap(map[string]any{"state": "stopped", "mode": "embedded", "progress": 0})
+
+	status, err := h.systemStatus(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status["running"] != true || status["managedRunning"] != true {
+		t.Fatalf("嵌入式内核运行时应报告 running=true: %v", status)
+	}
+	bootstrap, ok := status["bootstrap"].(map[string]any)
+	if !ok || bootstrap["state"] != "ready" || bootstrap["mode"] != "embedded" {
+		t.Fatalf("嵌入式运行状态应覆盖陈旧快照: %v", status["bootstrap"])
+	}
+	if status["canRestartService"] != true {
+		t.Fatalf("嵌入式运行时应允许重启: %v", status)
+	}
+	if status["portConflict"] != nil {
+		t.Fatalf("嵌入式内核不应通过独立监听探测报告端口冲突: %v", status["portConflict"])
+	}
+	if status["effectiveMode"] != "managed" {
+		t.Fatalf("嵌入式内核运行时 effectiveMode 应为 managed，而不是外部程序: %v", status["effectiveMode"])
+	}
+}
+
+func TestEmbeddedKernelStoppedStatusIsNotExternal(t *testing.T) {
+	kernel := &fakeKernelControl{running: false}
+	h := newEmbeddedKernelServer(t, kernel)
+	h.setBootstrap(map[string]any{"state": "ready", "mode": "embedded", "progress": 100})
+
+	status, err := h.systemStatus(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status["running"] != false || status["managedRunning"] != false {
+		t.Fatalf("嵌入式内核停止时应报告 running=false: %v", status)
+	}
+	bootstrap, ok := status["bootstrap"].(map[string]any)
+	if !ok || bootstrap["state"] != "stopped" || bootstrap["mode"] != "embedded" {
+		t.Fatalf("嵌入式停止状态应纠正陈旧 ready: %v", status["bootstrap"])
+	}
+	if status["effectiveMode"] != "stopped" {
+		t.Fatalf("嵌入式内核停止时 effectiveMode 应为 stopped: %v", status["effectiveMode"])
+	}
+}
+
 func TestSystemStatusReportsStaleBootstrap(t *testing.T) {
 	h := newTestServer(t, platform.Windows, nil, nil)
 	h.setBootstrap(map[string]any{"state": "ready", "mode": "managed", "message": "Manager 托管 Mihomo Core 已运行", "progress": 100, "pid": 4242})

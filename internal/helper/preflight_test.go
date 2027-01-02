@@ -81,6 +81,30 @@ func TestPreflightDetectsOccupiedInboundPort(t *testing.T) {
 	}
 }
 
+func TestPreflightIgnoresListenersOwnedByRunningEmbeddedKernel(t *testing.T) {
+	kernel := &fakeKernelControl{running: true}
+	h := newEmbeddedKernelServer(t, kernel)
+	config := "mixed-port: 7890\\nmode: rule\\nexternal-controller: 127.0.0.1:9090\\n"
+	if err := atomicWrite(h.config.managedConfig, []byte(config), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	// The running embedded kernel's endpoint is already occupied by the real AAR
+	// in some integration environments; the fake control is sufficient to verify
+	// preflight treats its configured listeners as self-owned.
+	report, err := h.preflight(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.EffectiveMode != "managed" || !report.ManagedRunning {
+		t.Fatalf("embedded 内核运行应报告 managed，实际 mode=%s running=%v", report.EffectiveMode, report.ManagedRunning)
+	}
+	for _, conflict := range report.Conflicts {
+		if conflict.Key == "controller" || conflict.Key == "mixed" {
+			t.Fatalf("embedded 内核自有监听不应报告端口冲突: %+v", conflict)
+		}
+	}
+}
+
 func TestPreflightDecisionForExternalCore(t *testing.T) {
 	report := &preflightReport{
 		Conflicts: []preflightListener{{

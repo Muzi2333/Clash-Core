@@ -125,15 +125,37 @@ func (h *Server) preflight(ctx context.Context) (*preflightReport, error) {
 	}
 	listeners := configuredListenersWithDNS(raw)
 	managedListeners := []networkListener{}
-	if managed != nil {
+	managedKernelRunning := managed != nil || (h.kernel != nil && h.kernel.Running())
+	if managedKernelRunning {
 		managedListeners = networkListeners(raw)
 		if extra, err := customNetworkListeners(raw); err == nil {
 			managedListeners = append(managedListeners, extra...)
 		}
+		// Android embedded Core and its gateway share one process; PID-based
+		// owner inspection cannot identify their listeners. The configured
+		// endpoints are authoritative while KernelControl reports running.
+		if h.kernel != nil {
+			for i := range listeners {
+				for _, own := range managedListeners {
+					if networkListenersOverlap(own, listeners[i].networkListener) {
+						listeners[i].networkListener.label = "self:" + listeners[i].networkListener.label
+						break
+					}
+				}
+			}
+		}
 	}
 	for _, listener := range listeners {
+		selfOwned := strings.HasPrefix(listener.label, "self:")
+		if selfOwned {
+			listener.label = strings.TrimPrefix(listener.label, "self:")
+		}
 		item := probeListener(listener.networkListener, owners, processes, managed, managedListeners)
 		item.Key = listenerConfigKey(listener.label)
+		if selfOwned && item.Status == "occupied" {
+			item.Status = "self"
+			item.Occupant = nil
+		}
 		report.Listeners = append(report.Listeners, item)
 		if item.Status == "occupied" {
 			report.Conflicts = append(report.Conflicts, item)
@@ -160,7 +182,12 @@ func (h *Server) preflight(ctx context.Context) (*preflightReport, error) {
 		}
 	}
 	report.Environment = h.preflightEnvironment(raw)
-	if managed != nil {
+	if h.kernel != nil {
+		report.ManagedRunning = h.kernel.Running()
+		if report.ManagedRunning {
+			report.EffectiveMode = "managed"
+		}
+	} else if managed != nil {
 		report.EffectiveMode = "managed"
 	} else if report.ExternalController != nil {
 		report.EffectiveMode = "external"
@@ -475,6 +502,14 @@ func preflightDecision(report *preflightReport, standalone bool) ([]string, stri
 // effectiveMode 返回统一的运行模式真源，供系统状态与 UI 能力派生使用。
 // 仅做轻量探测，不在每次状态查询时执行完整 netstat 预检。
 func (h *Server) effectiveMode() string {
+	// Android embedded kernels run in-process and do not have a managed PID file.
+	// A responding controller on 9090 is the embedded kernel itself, not an external core.
+	if h.kernel != nil {
+		if h.kernel.Running() {
+			return "managed"
+		}
+		return "stopped"
+	}
 	if h.managedProcess() != nil {
 		return "managed"
 	}

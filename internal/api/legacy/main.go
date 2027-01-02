@@ -26,7 +26,6 @@ import (
 	"github.com/Muzi2333/clash-core/internal/logstore"
 	"github.com/Muzi2333/clash-core/internal/mihomo"
 	"github.com/Muzi2333/clash-core/internal/mihomolog"
-
 )
 
 const appName = "clash-for-fnos"
@@ -38,19 +37,21 @@ type config struct {
 	authPassword string
 	authSecure   bool
 	// localTrusted 表示本机回环受信入口（桌面壳/本地服务），免登录且不要求 CSRF。
-	localTrusted       bool
-	capabilities       map[string]bool
-	socketPath         string
-	publicDir          string
-	gateway            string
-	settingsFile       string
-	selectedFile       string
-	managedConfigFile  string
-	privilegedSocket   string
+	localTrusted         bool
+	capabilities         map[string]bool
+	socketPath           string
+	publicDir            string
+	gateway              string
+	settingsFile         string
+	selectedFile         string
+	manualSelectionsFile string
+	managedConfigFile    string
+	privilegedSocket     string
 	// helperHandler 可选：嵌入模式（Android）下进程内直接调用 helper 端点，
 	// 不再依赖 Unix socket / 回环 TCP。非 nil 时 privileged.Client 走内存传输。
 	helperHandler      http.Handler
 	embeddedKernel     bool
+	setEmbeddedMode    func(string) error
 	mihomoLogFile      string
 	configMetaFile     string
 	backupDir          string
@@ -85,6 +86,7 @@ type gateway struct {
 	config                  config
 	coreUpdateMu            sync.Mutex
 	selectionMu             sync.Mutex
+	manualSelectionMu       sync.Mutex
 	ruleProviderMu          sync.Mutex
 	configMu                sync.Mutex
 	networkMu               sync.Mutex
@@ -131,32 +133,33 @@ func loadConfig() config {
 		releaseRepo = env("CLASH_FOR_FNOS_RELEASE_REPO", releaseRepo)
 	}
 	return config{
-		platform:           platform,
-		listenAddr:         env("LISTEN_ADDR", ""),
-		authUser:           env("APP_AUTH_USER", "admin"),
-		authPassword:       os.Getenv("APP_AUTH_PASSWORD"),
-		authSecure:         os.Getenv("APP_AUTH_COOKIE_SECURE") == "1",
-		socketPath:         env("SOCKET_PATH", "/tmp/clash-for-fnos.sock"),
-		publicDir:          env("PUBLIC_DIR", "./public"),
-		gateway:            gatewayPrefix(),
-		settingsFile:       filepath.Join(runtimeEtcDir(), "settings.json"),
-		selectedFile:       filepath.Join(runtimeEtcDir(), "selected.json"),
-		managedConfigFile:  filepath.Join(runtimeEtcDir(), "config.yaml"),
-		privilegedSocket:   env("PRIV_SOCKET_PATH", "/tmp/clash-for-fnos-priv.sock"),
-		mihomoLogFile:      filepath.Join(runtimeVarDir(), "mihomo.log"),
-		configMetaFile:     filepath.Join(runtimeEtcDir(), "config-meta.json"),
-		backupDir:          filepath.Join(runtimeEtcDir(), "backups"),
-		profilesFile:       filepath.Join(runtimeEtcDir(), "profiles.json"),
-		profileDir:         filepath.Join(runtimeEtcDir(), "profiles"),
-		authorizedFile:     filepath.Join(runtimeEtcDir(), "authorized-paths.txt"),
-		accessiblePaths:    runtimeAccessiblePaths(),
-		coreStageDir:       filepath.Join(runtimeVarDir(), "core-stage"),
-		trafficTotalsFile:  filepath.Join(runtimeVarDir(), "traffic-totals.json"),
-		trafficHistoryFile: filepath.Join(runtimeVarDir(), "traffic-history.json"),
-		rulesSnapshotFile:  filepath.Join(runtimeVarDir(), "rules-snapshot.json"),
-		ruleStateFile:      filepath.Join(runtimeEtcDir(), "rule-state.json"),
-		exitLocationURL:    env("CLASH_EXIT_LOCATION_URL", ""),
-		releaseRepo:        releaseRepo,
+		platform:             platform,
+		listenAddr:           env("LISTEN_ADDR", ""),
+		authUser:             env("APP_AUTH_USER", "admin"),
+		authPassword:         os.Getenv("APP_AUTH_PASSWORD"),
+		authSecure:           os.Getenv("APP_AUTH_COOKIE_SECURE") == "1",
+		socketPath:           env("SOCKET_PATH", "/tmp/clash-for-fnos.sock"),
+		publicDir:            env("PUBLIC_DIR", "./public"),
+		gateway:              gatewayPrefix(),
+		settingsFile:         filepath.Join(runtimeEtcDir(), "settings.json"),
+		selectedFile:         filepath.Join(runtimeEtcDir(), "selected.json"),
+		manualSelectionsFile: filepath.Join(runtimeEtcDir(), "manual-selections.json"),
+		managedConfigFile:    filepath.Join(runtimeEtcDir(), "config.yaml"),
+		privilegedSocket:     env("PRIV_SOCKET_PATH", "/tmp/clash-for-fnos-priv.sock"),
+		mihomoLogFile:        filepath.Join(runtimeVarDir(), "mihomo.log"),
+		configMetaFile:       filepath.Join(runtimeEtcDir(), "config-meta.json"),
+		backupDir:            filepath.Join(runtimeEtcDir(), "backups"),
+		profilesFile:         filepath.Join(runtimeEtcDir(), "profiles.json"),
+		profileDir:           filepath.Join(runtimeEtcDir(), "profiles"),
+		authorizedFile:       filepath.Join(runtimeEtcDir(), "authorized-paths.txt"),
+		accessiblePaths:      runtimeAccessiblePaths(),
+		coreStageDir:         filepath.Join(runtimeVarDir(), "core-stage"),
+		trafficTotalsFile:    filepath.Join(runtimeVarDir(), "traffic-totals.json"),
+		trafficHistoryFile:   filepath.Join(runtimeVarDir(), "traffic-history.json"),
+		rulesSnapshotFile:    filepath.Join(runtimeVarDir(), "rules-snapshot.json"),
+		ruleStateFile:        filepath.Join(runtimeEtcDir(), "rule-state.json"),
+		exitLocationURL:      env("CLASH_EXIT_LOCATION_URL", ""),
+		releaseRepo:          releaseRepo,
 	}
 }
 
@@ -1283,6 +1286,10 @@ func (g *gateway) orderedProxies(w http.ResponseWriter, r *http.Request, client 
 	}
 	order, source, configPath := g.proxyGroupOrder(r.Context())
 	payload["groupOrder"] = order
+	payload["hideGlobalInRule"] = g.hideGlobalInRuleMode()
+	if runtimeConfig, configErr := mihomoJSON(r.Context(), client, "/configs"); configErr == nil {
+		payload["runtimeMode"] = runtimeConfig["mode"]
+	}
 	payload["groupOrderSource"] = source
 	payload["groupOrderPath"] = configPath
 	delayContext, err := g.groupDelayContext(r.Context(), client, payload)
@@ -1341,12 +1348,15 @@ func (g *gateway) selectProxy(w http.ResponseWriter, r *http.Request, client *mi
 		writeMihomoError(w, err)
 		return
 	}
+	decodedGroup, _ := url.PathUnescape(group)
 	if settings.PersistSelections {
-		decodedGroup, _ := url.PathUnescape(group)
 		if err := g.saveSelection(decodedGroup, payload.Name); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "保存策略组选择失败: " + err.Error()})
 			return
 		}
+	}
+	if err := g.saveManualSelection(decodedGroup, payload.Name); err != nil {
+		log.Printf("手动代理组选择标记保存失败 group=%q: %v", decodedGroup, err)
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

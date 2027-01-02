@@ -12,6 +12,8 @@ func TestClassifyClashAppAssetIgnoresAuxiliaryFiles(t *testing.T) {
 		"Clash-Setup-0.1.1-win-x64.exe":   "windows-x64",
 		"Clash-Setup-0.1.1-win-arm64.exe": "windows-arm64",
 		"Clash-for-Android-arm64.apk":     "android-arm64",
+		"Clash-for-Android-0.1.9.aab":     "android-arm64",
+		"clash-android-arm64.AAB":         "android-arm64",
 		"Clash-for-fnos-1.0-x86_64.fpk":   "fnos-x64",
 		"Clash-for-fnos-1.0-arm64.fpk":    "fnos-arm64",
 		"Clash-for-fnos-1.0-all.fpk":      "fnos-all",

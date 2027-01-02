@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -15,9 +16,9 @@ import (
 
 // fakeKernelControl 记录启停调用，验证嵌入式内核分流不触碰外部进程 exec。
 type fakeKernelControl struct {
-	starts int
-	stops  int
-	running bool
+	starts   int
+	stops    int
+	running  bool
 	startErr error
 }
 
@@ -64,13 +65,68 @@ func doHelperRequest(t *testing.T, srv *Server, method, path string) (int, map[s
 	if method == http.MethodPost {
 		bodyReader = strings.NewReader("{}")
 	}
-	req := httptest.NewRequest(method, path, bodyReader)
+	var req *http.Request
+	if bodyReader == nil {
+		req = httptest.NewRequest(method, path, nil)
+	} else {
+		req = httptest.NewRequest(method, path, bodyReader)
+	}
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, req)
 	var body map[string]any
 	_ = json.Unmarshal(rec.Body.Bytes(), &body)
 	return rec.Code, body
+}
+
+func TestEmbeddedKernelActiveRawUsesManagedConfigWithoutProcessDiscovery(t *testing.T) {
+	kernel := &fakeKernelControl{}
+	srv := newEmbeddedKernelServer(t, kernel)
+	configPath := srv.config.managedConfig
+	content := "mode: rule\nmixed-port: 7890\n"
+
+	for _, running := range []bool{false, true} {
+		kernel.running = running
+		if running {
+			if err := os.WriteFile(configPath, []byte(content), 0o600); err != nil {
+				t.Fatalf("写入启动配置失败: %v", err)
+			}
+		} else if err := os.Remove(configPath); err != nil && !os.IsNotExist(err) {
+			t.Fatalf("移除启动配置失败: %v", err)
+		}
+		status, body := doHelperRequest(t, srv, http.MethodGet, "/config/active-raw")
+		if status != http.StatusOK {
+			t.Fatalf("running=%t: 期望 200，得到 %d: %v", running, status, body)
+		}
+		if got, _ := body["path"].(string); got != configPath {
+			t.Fatalf("running=%t: config path=%q，期望 %q", running, got, configPath)
+		}
+		gotContent, _ := body["content"].(string)
+		if !strings.Contains(gotContent, "mode: rule") {
+			t.Fatalf("running=%t: 启动配置缺少预期字段: %q", running, gotContent)
+		}
+		if running && gotContent != content {
+			t.Fatalf("running=true: config content=%q，期望 %q", gotContent, content)
+		}
+		if got, _ := body["mode"].(string); got != "managed" {
+			t.Fatalf("running=%t: mode=%q，期望 managed", running, got)
+		}
+		if _, exists := body["pid"]; exists {
+			t.Fatalf("running=%t: embedded config 不应伪造 PID: %v", running, body)
+		}
+	}
+}
+
+func TestEmbeddedKernelEffectiveModeUsesInProcessState(t *testing.T) {
+	kernel := &fakeKernelControl{running: true}
+	h := newEmbeddedKernelServer(t, kernel)
+	if got := h.effectiveMode(); got != "managed" {
+		t.Fatalf("嵌入式内核运行时 effectiveMode 应为 managed，实际 %q", got)
+	}
+	kernel.running = false
+	if got := h.effectiveMode(); got != "stopped" {
+		t.Fatalf("嵌入式内核停止时 effectiveMode 应为 stopped，实际 %q", got)
+	}
 }
 
 func TestEmbeddedKernelControlRoutes(t *testing.T) {

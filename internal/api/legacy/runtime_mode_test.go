@@ -2,6 +2,7 @@ package legacy
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,8 +16,10 @@ func TestRuntimeModeTransaction(t *testing.T) {
 	for _, tc := range []struct {
 		name, mode                    string
 		reject, mismatch, persistFail bool
+		embedded                      bool
 	}{
 		{name: "rule", mode: "rule"}, {name: "global", mode: "global"}, {name: "direct", mode: "direct"},
+		{name: "embedded global", mode: "global", embedded: true}, {name: "embedded direct", mode: "direct", embedded: true},
 		{name: "core rejected", mode: "global", reject: true}, {name: "readback mismatch", mode: "global", mismatch: true},
 		{name: "persistence failed", mode: "global", persistFail: true},
 	} {
@@ -30,12 +33,24 @@ func TestRuntimeModeTransaction(t *testing.T) {
 			core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				mu.Lock()
 				defer mu.Unlock()
+				if r.URL.Path == "/proxies" {
+					if r.Method == http.MethodGet {
+						writeJSON(w, 200, map[string]any{"proxies": map[string]any{"GLOBAL": map[string]any{"type": "Selector", "now": "DIRECT", "all": []string{"DIRECT", "A", "B"}}, "A": map[string]any{"type": "Shadowsocks"}, "B": map[string]any{"type": "Shadowsocks"}}})
+						return
+					}
+					w.WriteHeader(http.StatusNoContent)
+					return
+				}
 				if r.URL.Path != "/configs" {
 					http.NotFound(w, r)
 					return
 				}
 				if r.Method == http.MethodGet {
 					writeJSON(w, 200, map[string]string{"mode": live})
+					return
+				}
+				if tc.embedded {
+					http.Error(w, "embedded config writes disabled", http.StatusMethodNotAllowed)
 					return
 				}
 				var patch struct {
@@ -82,8 +97,32 @@ func TestRuntimeModeTransaction(t *testing.T) {
 			}))
 			root := t.TempDir()
 			file := filepath.Join(root, "config.yaml")
+			settings := writeGatewaySettings(t, core.URL)
+			settingsBody, _ := os.ReadFile(settings)
+			var settingsData map[string]any
+			_ = json.Unmarshal(settingsBody, &settingsData)
+			settingsData["persistSelections"] = true
+			settingsBody, _ = json.Marshal(settingsData)
+			_ = os.WriteFile(settings, settingsBody, 0600)
 			_ = os.WriteFile(file, []byte("mode: rule\n"), 0600)
-			g := newGateway(config{settingsFile: writeGatewaySettings(t, core.URL), privilegedSocket: socket, managedConfigFile: file})
+			g := newGateway(config{
+				settingsFile: settings, selectedFile: filepath.Join(root, "selected.json"), manualSelectionsFile: filepath.Join(root, "manual-selections.json"), privilegedSocket: socket, managedConfigFile: file,
+				embeddedKernel: tc.embedded,
+				setEmbeddedMode: func(mode string) error {
+					mu.Lock()
+					defer mu.Unlock()
+					if !activated {
+						t.Error("embedded mode set before persistence")
+					}
+					if tc.reject && mode == tc.mode {
+						return errors.New("rejected")
+					}
+					if !tc.mismatch {
+						live = mode
+					}
+					return nil
+				},
+			})
 			recorder := httptest.NewRecorder()
 			g.ServeHTTP(recorder, httptest.NewRequest(http.MethodPatch, "/api/runtime-config", strings.NewReader(`{"mode":"`+tc.mode+`"}`)))
 			mu.Lock()

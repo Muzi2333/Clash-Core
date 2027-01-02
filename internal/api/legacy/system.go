@@ -1339,6 +1339,10 @@ func (g *gateway) writeAppUpdateStatus(w http.ResponseWriter, r *http.Request, c
 	}
 }
 
+func shouldReportControllerMismatch(embedded bool, mode string, managedRunning, controllerResponding bool) bool {
+	return !embedded && mode == "managed" && !managedRunning && controllerResponding
+}
+
 func (g *gateway) coreStatus(ctx context.Context, latest bool) (map[string]any, error) {
 	status := map[string]any{}
 	if err := g.helperJSON(ctx, http.MethodGet, "/status", nil, &status, 10*time.Second); err != nil {
@@ -1357,13 +1361,14 @@ func (g *gateway) coreStatus(ctx context.Context, latest bool) (map[string]any, 
 		current, _ = status["binaryVersion"].(string)
 	}
 	status["managerVersion"], status["currentVersion"], status["controllerVersion"] = coreVersion(), nullableString(current), controllerVersion
-	// 托管模式下若 Controller 有响应但托管内核未运行，说明连到了外部程序（如旧版客户端），
-	// 此时订阅/配置与 TUN 所属内核不一致，必须显式告知用户。
-	if mode, _ := status["mode"].(string); mode == "managed" {
-		if managedRunning, _ := status["managedRunning"].(bool); !managedRunning && controllerVersion != nil {
-			status["controllerMismatch"] = true
-			status["controllerMismatchMessage"] = "当前连接的 Controller 来自外部程序，不是本应用托管的内核；订阅配置与 TUN 以托管内核为准。请退出旧版客户端后点击「重新检测并启用」。"
-		}
+	// 独立进程部署中，托管进程未运行但 Controller 有响应，才可判定连到了外部程序。
+	// Android 的 Mihomo 嵌入 App 进程，没有可枚举的独立 PID；其运行状态由 helper 的
+	// EmbeddedKernel.Running() 提供，不能因 managedRunning/PID 为空误报为外部 Controller。
+	mode, _ := status["mode"].(string)
+	managedRunning, _ := status["managedRunning"].(bool)
+	if shouldReportControllerMismatch(g.config.embeddedKernel, mode, managedRunning, controllerVersion != nil) {
+		status["controllerMismatch"] = true
+		status["controllerMismatchMessage"] = "当前连接的 Controller 来自外部程序，不是本应用托管的内核；订阅配置与 TUN 以托管内核为准。请退出旧版客户端后点击「重新检测并启用」。"
 	}
 	if latest {
 		release, err := fetchRelease(ctx, "MetaCubeX/mihomo")

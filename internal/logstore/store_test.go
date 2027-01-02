@@ -145,13 +145,20 @@ func TestSettingsPersistenceAndValidation(t *testing.T) {
 func TestActiveSymlinkRejected(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "target")
-	os.WriteFile(target, []byte("safe"), 0600)
+	if err := os.WriteFile(target, []byte("safe"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	s := New(filepath.Join(dir, "mihomo.log"), Policy{7, 1}, 0600)
-	os.Symlink(target, s.File)
-	if _, e := s.Write([]byte("bad")); e == nil {
+	if err := os.Symlink(target, s.File); err != nil {
+		t.Skipf("cannot create symlink on this platform: %v", err)
+	}
+	if _, err := s.Write([]byte("bad")); err == nil {
 		t.Fatal("symlink written")
 	}
-	b, _ := os.ReadFile(target)
+	b, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if string(b) != "safe" {
 		t.Fatal("target changed")
 	}

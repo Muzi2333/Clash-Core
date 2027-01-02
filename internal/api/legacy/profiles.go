@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"github.com/Muzi2333/clash-core/internal/configyaml"
-
 )
 
 const (
@@ -232,6 +231,7 @@ func (g *gateway) handleProfilesAPI(w http.ResponseWriter, r *http.Request, requ
 		}
 		defaultConfig := g.resolveDefaultSubscription(r.Context())
 		managed := false
+		defaultProfileCreated := false
 		for _, item := range state.Items {
 			if item.Default {
 				managed = true
@@ -241,6 +241,7 @@ func (g *gateway) handleProfilesAPI(w http.ResponseWriter, r *http.Request, requ
 		if !managed {
 			item := &profile{ID: defaultProfileID, Name: defaultConfig.Name, URL: defaultConfig.URL, Website: defaultConfig.Website, Type: "remote", Managed: true, Default: true, AutoUpdate: true, IntervalMinutes: 360}
 			state.Items = append(state.Items, item)
+			defaultProfileCreated = true
 			if err := g.writeProfiles(state); err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 				return true
@@ -267,6 +268,11 @@ func (g *gateway) handleProfilesAPI(w http.ResponseWriter, r *http.Request, requ
 		}
 		g.syncDefaultProfileKeywords(defaultConfig)
 		g.scheduleDefaultProfileReapplyLocked(&state)
+		if defaultProfileCreated && state.Current == nil && g.config.profileDir != "" {
+			if item := findProfile(&state, defaultProfileID); item != nil && !item.Disabled {
+				g.ensureInitialDefaultProfileActivationLocked(item)
+			}
+		}
 		items := make([]map[string]any, 0, len(state.Items))
 		for _, item := range state.Items {
 			items = append(items, g.publicProfile(item, state.Current))
@@ -775,6 +781,11 @@ func (g *gateway) downloadProfile(ctx context.Context, item *profile) ([]byte, m
 	if err != nil {
 		return nil, nil, nil, nil, false, err
 	}
+	if item.ID == defaultProfileID {
+		query := u.Query()
+		query.Set("target", "clash")
+		u.RawQuery = query.Encode()
+	}
 	client := &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 10 {
 			return errors.New("订阅重定向次数过多")
@@ -1109,6 +1120,13 @@ func (g *gateway) publishProfileJobLocked(job *profileJob) {
 			}
 		}
 	}
+}
+
+func (g *gateway) ensureInitialDefaultProfileActivationLocked(item *profile) {
+	if item == nil || item.ID != defaultProfileID || item.Disabled || g.config.profileDir == "" || (g.config.privilegedSocket == "" && g.config.helperHandler == nil) {
+		return
+	}
+	g.startProfileJobLocked(item.ID, "activate")
 }
 
 func (g *gateway) startProfileJobLocked(profileID, operation string) profileJob {

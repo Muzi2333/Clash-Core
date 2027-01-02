@@ -2,7 +2,7 @@
 
 **Mihomo / Clash 核心能力平台** —— 无界面的代理核心管理服务，把订阅、配置、规则、代理、连接、日志、DNS、网络、TUN、系统代理、内核与 GEO 的全部管理能力收敛为一个统一接口平台；平台相关实现通过 SPI 隔离，Windows / Linux / fnOS / Android 等外壳（Clash-App）共用同一个核心。
 
-> 状态：**P1 Windows · W1 完成，W2 业务搬迁完成，W3 SPI 化完成并通过验收（W3a 平台 SPI 全接口、W3b legacy 网关能力驱动、W3c helper 角色收敛、W3 验收：能力矩阵与 01 §5.3 文档一致性测试 + 全业务目录平台分支门禁）**。`docs/00–05` 为设计基线；交付顺序见 `docs/05-实施计划与里程碑.md` §2。
+> 状态：**P1 Windows 已交付；P2 Android 开发中**。Windows 侧完成 W1–W3 与后续发布（同号基线 `v0.1.9`）；Android 侧已落地 `platform/android`、嵌入式 helper、进程内 Mihomo 与 `mobile.StartWeb`（AAR 嵌入），模拟器与真机基础链路已验证；SAF 复验、移动端 UI、APK 更新与 Android Release 仍待完成（见 `docs/09-Android平台适配规划.md` §6.1）。`docs/00–05` 为设计基线，Android 执行规划见 `docs/09`；交付顺序见 `docs/05-实施计划与里程碑.md` §2。
 >
 > **免责声明**：本项目是独立开源项目，与 Clash 原作者（Dreamacro）及 MetaCubeX 官方无关；上游致谢见文末。
 
@@ -11,7 +11,7 @@
 | 项目 | 职责 |
 |---|---|
 | **Clash-Core**（本仓库） | 无 UI 能力平台：业务内核 + 平台 SPI + 特权 Helper + `/api/v1` 接口 |
-| [**Clash-App**](https://github.com/Muzi2333/Clash-App) | 多平台外壳：统一 UI、系统对接、打包发布（Windows / Linux / fnOS / Android / macOS / iOS） |
+| [**Clash-App**](https://github.com/Muzixy/Clash-App) | 多平台外壳：统一 UI、系统对接、打包发布（Windows / Linux / fnOS / Android / macOS / iOS） |
 
 ## 设计文档
 
@@ -23,19 +23,22 @@
 | [docs/03-UI统一样式保障方案.md](docs/03-UI统一样式保障方案.md) | 所有平台统一样式的四道闸门：唯一 UI 源、引擎统一、样式契约、双引擎视觉回归 |
 | [docs/04-命名与构建发布规范.md](docs/04-命名与构建发布规范.md) | 仓库形态（双仓 + 平台分目录）、命名/品牌层级、纯 CI 构建（本地零工具链）、Actions 骨架 |
 | [docs/05-实施计划与里程碑.md](docs/05-实施计划与里程碑.md) | 平台交付顺序与门控（Windows→Android→FnOS→Linux）、DoD 与测验清单、W1–W7 WBS、契约治理、风险回退 |
+| [docs/09-Android平台适配规划.md](docs/09-Android平台适配规划.md) | Android Core/VpnService、SAF、9 页移动适配、更新发布与验收清单 |
 
-## 当前进度（P1 Windows · W1–W6 完成，W7 用户测验中）
+## 当前进度（P1 Windows 已交付 · P2 Android 进行中）
 
 ```
 cmd/clash-core/                    入口：serve --role=web|helper / version / doctor / migrate
 internal/helper/                   特权 helper 角色（W3c：白名单路由、Token 鉴权、配置/内核事务、SPI 调用）
 internal/api/                      /api/v1 路由（health、runtime）+ 契约测试 + Legacy 回退挂载
 internal/api/legacy/               旧 web 网关（W2b 迁入：31 文件，门面 Options/New/Handler/Start/Shutdown）
-internal/privileged/               特权 helper 客户端（W2b 随迁，W3 改为 SPI transport）
+internal/privileged/               特权 helper 客户端（W2b 随迁，支持 socket 与进程内 Handler 传输）
 internal/platform/                 SPI 接口（Adapter + Process/Fs/Tun/Proxy）、注册表、能力矩阵
 internal/platform/platformunix/    Unix 共用 SPI（/proc 进程、access 可写判定）
 internal/version/                  版本信息（ldflags 注入）
-platform/{windows,linux,darwin}/   各平台 SPI 实现（数据目录、能力矩阵、进程/TUN/系统代理）
+platform/{windows,linux,darwin,android}/  各平台 SPI 实现（数据目录、能力矩阵、进程/TUN/系统代理）
+platform/android/patches/          Android 补丁与排障说明（sing_tun 错误定位）
+mobile/                            gomobile 绑定（StartWeb/StopWeb、VpnService fd、嵌入 helper 与 Mihomo）
 pkg/api/                           Go 契约类型 + openapi.yaml（唯一契约源）
 internal/configyaml/               YAML 增强/校验（W2a，从 Clash-Manager 迁入）
 internal/mihomo/                   Mihomo Controller 客户端（W2a）
@@ -43,7 +46,7 @@ internal/ruleimport/               规则导入解析（W2a）
 internal/logstore/                 日志存储（W2a）
 internal/appsettings/              应用设置存储（W2a）
 internal/mihomolog/                日志流管理（W2a）
-VERSION                            开发版本（0.1.0-dev）
+VERSION                            当前版本（0.1.9）
 ```
 
 本地开发（Go 1.26.10）：
@@ -75,6 +78,14 @@ clash-core migrate --from <旧目录> [--to <新根目录>]     # 执行迁移�
 
 接口契约：成功响应 `{ "data": ... }`；失败响应 `{ "error": { "code", "message", "retryable" } }`。详细阶段计划见 `docs/05-实施计划与里程碑.md`。
 
+Android 嵌入 AAR（本地，需 Android NDK 与 `gomobile`；gvisor 栈与 cmfa 标签必需）：
+
+```sh
+GOFLAGS="-tags=cmfa,with_gvisor" gomobile bind -target=android/arm64,android/amd64 \
+  -androidapi=26 -javapkg=com.muzixy.clashcore \
+  -o ../Clash-App/platforms/android/app/libs/clash-core.aar ./mobile
+```
+
 ## 核心设计摘要
 
 - **一个二进制多角色**：`clash-core serve --role=web`（普通权限，业务 API）与 `clash-core serve --role=helper`（特权，白名单系统操作）。
@@ -82,7 +93,7 @@ clash-core migrate --from <旧目录> [--to <新根目录>]     # 执行迁移�
 - **能力驱动**：`/api/v1/runtime` 返回 `capabilities`，前端按能力显隐功能，不按平台判断。
 - **品牌与显示名统一为 `Clash`**；平台差异只体现在包 ID / 进程名 / 产物文件名等技术标识（见 04 号文档 §2）。
 - **安全**：Helper 只暴露白名单端点 + 路径守卫 + token 鉴权；默认仅本机回环可达。
-- **构建全在 CI**：`release.yml` 交叉编译 6 平台矩阵 + `SHA256SUMS.txt`，产物挂 GitHub Release；App 按 `core.lock` 下载使用。
+- **构建发布**：`release.yml` 交叉编译 5 个目标（linux amd64/arm64、windows amd64、darwin amd64/arm64）+ `SHA256SUMS.txt`，产物挂 GitHub Release，App 按 `core.lock` 下载使用；Android 以 `gomobile` AAR 由移动端构建流程单独产出，尚未纳入该 release 矩阵。
 
 ## 迁移来源
 

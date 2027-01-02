@@ -33,6 +33,9 @@ type Options struct {
 	// 提供，配置热重载（mihomo PUT /configs 会关闭并重建 TUN）不可用；
 	// 配置变更改为 deferred-restart，由宿主壳重启 VPN 加载新配置。
 	EmbeddedKernel bool
+	// SetEmbeddedMode 在进程内切换嵌入式 Mihomo 的运行模式。Android cmfa 禁用
+	// Controller 的 PATCH /configs，因此必须由宿主通过进程内 API 修改 live mode。
+	SetEmbeddedMode func(string) error
 	// ListenAddr 实际监听地址，仅用于旧鉴权/CSRF 判定逻辑。
 	ListenAddr string
 	// AuthUser / AuthPassword 远程访问口令；本地壳启动时可留空并置 LocalTrusted。
@@ -69,11 +72,13 @@ func New(opts Options) *Gateway {
 		privilegedSocket:             opts.PrivilegedSocket,
 		helperHandler:                opts.EmbeddedHelper,
 		embeddedKernel:               opts.EmbeddedKernel,
+		setEmbeddedMode:              opts.SetEmbeddedMode,
 		accessiblePaths:              opts.AccessiblePaths,
 		releaseRepo:                  opts.ReleaseRepo,
 		capabilities:                 opts.Capabilities,
 		settingsFile:                 filepath.Join(opts.ConfigDir, "settings.json"),
 		selectedFile:                 filepath.Join(opts.ConfigDir, "selected.json"),
+		manualSelectionsFile:         filepath.Join(opts.ConfigDir, "manual-selections.json"),
 		managedConfigFile:            filepath.Join(opts.ConfigDir, "config.yaml"),
 		configMetaFile:               filepath.Join(opts.ConfigDir, "config-meta.json"),
 		backupDir:                    filepath.Join(opts.ConfigDir, "backups"),

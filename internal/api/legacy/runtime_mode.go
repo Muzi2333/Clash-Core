@@ -4,14 +4,27 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"time"
 
 	"github.com/Muzi2333/clash-core/internal/configyaml"
 	"github.com/Muzi2333/clash-core/internal/mihomo"
-
 )
+
+func (g *gateway) setLiveRuntimeMode(ctx context.Context, live *mihomo.Client, mode string) error {
+	if g.config.embeddedKernel {
+		if g.config.setEmbeddedMode == nil {
+			return errors.New("嵌入式内核运行模式控制未初始化")
+		}
+		if err := g.config.setEmbeddedMode(mode); err != nil {
+			return err
+		}
+		return nil
+	}
+	return patchRuntimeMode(ctx, live, mode)
+}
 
 func (g *gateway) updateRuntimeMode(ctx context.Context, live *mihomo.Client, mode string) error {
 	g.networkMu.Lock()
@@ -44,7 +57,7 @@ func (g *gateway) updateRuntimeMode(ctx context.Context, live *mihomo.Client, mo
 		if diskErr != nil {
 			cause = errors.Join(cause, fmt.Errorf("模式配置回滚失败: %w", diskErr))
 		}
-		if liveErr := patchRuntimeMode(cleanup, client, previousMode); liveErr != nil {
+		if liveErr := g.setLiveRuntimeMode(cleanup, client, previousMode); liveErr != nil {
 			cause = errors.Join(cause, fmt.Errorf("运行模式回滚失败: %w", liveErr))
 		}
 		return cause
@@ -52,7 +65,7 @@ func (g *gateway) updateRuntimeMode(ctx context.Context, live *mihomo.Client, mo
 	if err = helper.DoJSON(ctx, http.MethodPost, "/config/activate", map[string]any{"txId": txID}, nil, time.Minute); err != nil {
 		return rollback(err)
 	}
-	if err = patchRuntimeMode(ctx, client, mode); err != nil {
+	if err = g.setLiveRuntimeMode(ctx, client, mode); err != nil {
 		return rollback(err)
 	}
 	actual, err := mihomoJSON(ctx, client, "/configs")
@@ -61,6 +74,14 @@ func (g *gateway) updateRuntimeMode(ctx context.Context, live *mihomo.Client, mo
 	}
 	if actual["mode"] != mode {
 		return rollback(errors.New("内核运行模式未按预期生效"))
+	}
+	if mode == "global" && previousMode != "global" {
+		// Mode activation must remain successful even when an older Controller
+		// omits /proxies or all automatic candidates are temporarily unavailable.
+		// The selector logic itself verifies any successful selection.
+		if err := g.chooseGlobalNode(ctx, client); err != nil {
+			log.Printf("global proxy auto-selection skipped: %v", err)
+		}
 	}
 	if readErr == nil {
 		effective, mergeErr := configyaml.MergeOverrides(previous, map[string]any{"mode": mode})

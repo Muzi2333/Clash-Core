@@ -187,6 +187,7 @@ func StartWeb(listen, publicDir string) (string, error) {
 		PrivilegedSocket: "",
 		EmbeddedHelper:   helperSrv,
 		EmbeddedKernel:   true,
+		SetEmbeddedMode:  androidplatform.SetEmbeddedMode,
 		ReleaseRepo:      os.Getenv("CORE_RELEASE_REPO"),
 		Capabilities: map[string]bool{
 			"appIcons":                  caps.AppIcons,

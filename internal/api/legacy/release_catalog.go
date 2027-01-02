@@ -102,6 +102,8 @@ func classifyClashAppAsset(name string) (string, bool) {
 		}
 	case strings.HasSuffix(lower, ".apk"):
 		return "android-arm64", true
+	case strings.HasSuffix(lower, ".aab"):
+		return "android-arm64", true
 	case strings.HasSuffix(lower, ".fpk"):
 		base := strings.TrimSuffix(lower, ".fpk")
 		if strings.Contains(base, "arm64") {
